@@ -199,6 +199,10 @@ class Capture:
             sudo("cp", self.path, os.environ["HOLDFAST_KEEP"])
         return self
 
+    def close(self):
+        self.stop()
+        sudo("rm", "-f", self.path)
+
     def lines(self, expression=""):
         out = sudo("tcpdump", "-r", self.path, "-n", "-tt", "-v", *([expression] if expression else []), check=False).stdout
         return re.sub(r"\n\s+", " ", out).splitlines()

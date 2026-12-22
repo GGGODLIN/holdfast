@@ -46,6 +46,7 @@ class LongSleep(unittest.TestCase):
         for connection in (answered, itself, control):
             connection.ask()
         capture = Capture(managed.address)
+        self.addCleanup(capture.close)
         manual("guard", managed.address)
         managed.hibernate(), unanswered.hibernate()
         asleep = time.monotonic()

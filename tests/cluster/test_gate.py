@@ -42,6 +42,7 @@ class Gate(unittest.TestCase):
         client = self.lab.connect(self.idler, self.server, idle=2, interval=2, probes=3)
         client.ask()
         capture = Capture(self.server.address)
+        self.addCleanup(capture.close)
         if os.environ.get("HOLDFAST_WITHOUT") != "1":
             manual("guard", self.server.address)
         self.server.hibernate()

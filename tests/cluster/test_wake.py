@@ -49,6 +49,7 @@ class Wake(unittest.TestCase):
         self.client = self.lab.connect(self.idler, self.server)
         self.client.ask()
         self.capture = Capture(self.server.address)
+        self.addCleanup(self.capture.close)
 
     def tap(self):
         try:
