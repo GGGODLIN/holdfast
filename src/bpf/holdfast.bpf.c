@@ -61,6 +61,15 @@ struct {
 	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } hf_news SEC(".maps");
 
+/* Keeps a packet from the machine; with `wake`, says that there is news for it. */
+static __always_inline int hold(struct machine *machine, __be32 address, int wake)
+{
+	__sync_fetch_and_add(&machine->held, 1);
+	if (wake && !__sync_lock_test_and_set(&machine->news, 1))
+		bpf_ringbuf_output(&hf_news, &address, sizeof(address), 0);
+	return TCX_DROP;
+}
+
 static __always_inline struct connection *connection_of(const struct key *key)
 {
 	struct connection *known = bpf_map_lookup_elem(&hf_connections, key);
@@ -218,21 +227,16 @@ int holdfast_tap(struct __sk_buff *skb)
 		__sync_fetch_and_add(&receiver->answered, 1);
 		return answer(skb, &ip, header, length, segment.length, &connection->both);
 	case HF_HOLD_WAKE:
-		__sync_fetch_and_add(&receiver->held, 1);
-		if (!__sync_lock_test_and_set(&receiver->news, 1))
-			bpf_ringbuf_output(&hf_news, &ip.daddr, sizeof(ip.daddr), 0);
-		return TCX_DROP;
+		return hold(receiver, ip.daddr, 1);
 	default:
-		__sync_fetch_and_add(&receiver->held, 1);
-		return TCX_DROP;
+		return hold(receiver, ip.daddr, 0);
 	}
 
 unread:
-	/* Not TCP, or not readable as such: a machine that sleeps gets none of it, and none of it leaves the host. */
-	if (receiver && receiver->guarded) {
-		__sync_fetch_and_add(&receiver->held, 1);
-		return TCX_DROP;
-	}
+	/* A machine that sleeps gets none of it, and none of it leaves the host. TCP that cannot be read, a fragment say,
+	 * may be news; anything but TCP is not for Holdfast to wake for. */
+	if (receiver && receiver->guarded)
+		return hold(receiver, ip.daddr, ip.protocol == IPPROTO_TCP);
 	return TCX_NEXT;
 }
 

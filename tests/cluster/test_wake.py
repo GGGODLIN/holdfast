@@ -103,8 +103,11 @@ class Wake(unittest.TestCase):
             asked.append(sent["id"])
             # It had the request before it was told to sleep, and answered only once it had slept and woken.
             half_done += sent["at"] < told and answer["at"] > sent["at"] + work + 0.25
+            # The cluster takes its tap away when it sleeps and gives it a new one when it wakes.
+            until(lambda: self.tap() != tap, 20)
+            # Answered before it slept, it sleeps on: the next round is to find it awake.
+            self.client.ask(30)
             until(lambda: self.server.phase() == "running", 20)
-            self.assertNotEqual(self.tap(), tap, "it never slept in this round")
         self.unharmed()
         self.assertEqual(len({h["id"] for h in self.client.find("reply")} & set(asked)), RACES)
         print(f"{RACES} of {RACES} answered; {half_done} had been taken by the machine before it slept")

@@ -19,6 +19,13 @@ ON = "holdfast=on"
 # Keeps a connection to the outside open until it is told to end by the file it leaves.
 OUTWARD = "import socket, time; s = socket.create_connection(('1.1.1.1', 443)); open('/tmp/out', 'w').close(); time.sleep(600)"
 
+# The first fragment of a TCP segment, and never the rest.
+FRAGMENT = """import socket, struct, sys
+to = socket.inet_aton(sys.argv[1])
+head = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 0, 7, 0x2000, 64, 6, 0, bytes(4), to)
+socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW).sendto(head + bytes(24), (sys.argv[1], 0))
+"""
+
 
 def holdfast(*words, check=True, env=True):
     return sudo(*(["--preserve-env=VIRTAX_API,VIRTAX_API_KEY"] if env else []), HOLDFAST, *words, check=check)
@@ -65,11 +72,11 @@ class Idle(unittest.TestCase):
         self.assertEqual(status(off), {})
         self.assertIn(on.id, holdfast("status").stdout)
         to_on.ask(30)
-        # Without its label it is woken like before, and then left awake.
+        # Without its label it is woken, though nobody asks it anything, and then left awake.
         self.sleeps(on)
         label(on, False)
-        time.sleep(3)
-        to_on.ask(30)
+        until(lambda: on.phase() == "running", 15)
+        to_on.ask()
         time.sleep(3 * IDLE)
         self.assertEqual(on.phase(), "running")
         self.assertEqual(status(on), {})
@@ -115,6 +122,18 @@ class Idle(unittest.TestCase):
         for connection, one in zip(connections, asked):
             self.assertEqual(connection.wait("reply", 30, id=one)["echo"], one * 2)
         print(f"{MACHINES} asleep at once, each asked at the same moment: all answered")
+
+    def test_tcp_it_cannot_read_wakes_it_and_a_ping_does_not(self):
+        server, client = self.lab.server(label=ON), self.lab.idler()
+        connection = self.lab.connect(client, server)
+        connection.ask()
+        self.sleeps(server)
+        run("vx", "machine", "exec", client.id, "--", "ping", "-c", "3", "-W", "1", server.address, check=False)
+        time.sleep(3)
+        self.assertEqual(server.phase(), "hibernated")
+        run("vx", "machine", "exec", client.id, "--", "python3", "-c", FRAGMENT, server.address)
+        until(lambda: server.phase() == "running", 10)
+        connection.ask()
 
     def test_what_its_user_put_away_is_left_alone(self):
         server, client = self.lab.server(label=ON), self.lab.idler()

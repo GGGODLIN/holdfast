@@ -33,6 +33,8 @@ class Leave(unittest.TestCase):
         sudo("systemctl", "kill", "--signal=KILL", "holdfast")
 
     def test_a_request_after_the_daemon_was_killed_is_answered(self):
+        runs = sudo("sh", "-c", "readlink /proc/$(systemctl show -p MainPID --value holdfast)/exe").stdout.strip()
+        self.assertEqual(runs, "/usr/local/lib/holdfast/holdfast", "it needs what its user built to stay")
         for moment in range(3):
             self.kill()
             time.sleep(moment * 0.7)
@@ -69,7 +71,7 @@ class Leave(unittest.TestCase):
         self.connection.ask()
         for machine in (self.server, self.client):
             self.assertEqual(programs_at(machine.tap()), ["at_the_machine"])
-        for path in ("/sys/fs/bpf/holdfast", "/etc/holdfast", "/var/lib/holdfast", "/run/holdfast",
+        for path in ("/sys/fs/bpf/holdfast", "/usr/local/lib/holdfast", "/etc/holdfast", "/var/lib/holdfast", "/run/holdfast",
                      "/etc/systemd/system/holdfast.service", "/etc/systemd/system/holdfast-let-go.service"):
             self.assertFalse(exists(path), path)
         units = sudo("systemctl", "list-units", "--all", "--no-legend", "holdfast*").stdout
@@ -91,6 +93,14 @@ class Leave(unittest.TestCase):
         holdfast("remove")
         self.assertEqual(self.server.phase(), "running")
         self.lab.connect(self.client, self.server).ask()
+
+    def test_a_machine_removed_while_the_daemon_was_away_leaves_no_guard(self):
+        sudo("systemctl", "kill", "--signal=STOP", "holdfast")
+        run("vx", "machine", "stop", self.server.id, "--force", "--wait")
+        run("vx", "machine", "remove", self.server.id, "--disks", "all")
+        self.kill()
+        holdfast("remove")
+        self.assertFalse(exists("/sys/fs/bpf/holdfast"))
 
     def test_what_its_user_put_away_stays_so(self):
         other = self.lab.server(label=ON)

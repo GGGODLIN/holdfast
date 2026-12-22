@@ -484,11 +484,15 @@ impl World for Kept {
             }
         };
         let ours = recorded || guarded;
-        let news = news || (rests && self.node.leaving.load(Ordering::Relaxed));
+        // Without its label it is to be awake.
+        let news = news || (rests && (!managed || self.node.leaving.load(Ordering::Relaxed)));
         let unsettled = self.told.is_some_and(|told| told.elapsed().unwrap_or_default() < ORDER_IS_SETTLED);
         let runs = cluster == Cluster::At { phase: Phase::Running, wanted: Phase::Running };
         if rests || (runs && !ours) {
             locked(&self.node.promised).remove(self.id.as_str());
+        } else if matches!(cluster, Cluster::At { phase: Phase::Running, wanted: Phase::Hibernated }) {
+            // Also when it was told to by a daemon before this one, or by its user.
+            locked(&self.node.promised).insert(self.id.to_string(), self.memory);
         }
         let awake = match &self.rest {
             _ if !runs || ours || guarded || !managed => None,

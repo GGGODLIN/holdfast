@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::process::Command;
@@ -18,6 +18,9 @@ use crate::report::STATUS;
 pub const RECORD: &str = "/var/lib/holdfast";
 const SETTINGS: &str = "/etc/holdfast";
 const ENVIRONMENT: &str = "/etc/holdfast/environment";
+/// The service runs a copy that only root can change and that stays when the one it was made of is gone.
+const PROGRAMS: &str = "/usr/local/lib/holdfast";
+const PROGRAM: &str = "/usr/local/lib/holdfast/holdfast";
 const UNIT: &str = "/etc/systemd/system/holdfast.service";
 const NAME: &str = "holdfast.service";
 /// What wakes everyone when the daemon will not run.
@@ -49,9 +52,14 @@ pub async fn start(idle: Duration) -> Result<()> {
     for name in API {
         writeln!(environment, "{name}={}", std::env::var(name)?)?;
     }
-    let program = std::env::current_exe()?;
-    fs::write(UNIT, unit(&program, idle))?;
-    fs::write(LET_GO_UNIT, let_go_unit(&program))?;
+    fs::create_dir_all(PROGRAMS)?;
+    // Not written over: it may be running.
+    let new = format!("{PROGRAM}.new");
+    fs::copy(std::env::current_exe()?, &new)?;
+    fs::set_permissions(&new, fs::Permissions::from_mode(0o755))?;
+    fs::rename(new, PROGRAM)?;
+    fs::write(UNIT, unit(idle))?;
+    fs::write(LET_GO_UNIT, let_go_unit())?;
     systemctl(&["daemon-reload"])?;
     systemctl(&["enable", "--quiet", NAME])?;
     if systemctl(&["restart", NAME]).is_err() {
@@ -89,7 +97,7 @@ pub async fn remove() -> Result<()> {
     for path in [UNIT, LET_GO_UNIT] {
         gone(fs::remove_file(path)).context(path)?;
     }
-    for path in [SETTINGS, RECORD, "/run/holdfast"] {
+    for path in [SETTINGS, RECORD, PROGRAMS, "/run/holdfast"] {
         gone(fs::remove_dir_all(path)).context(path)?;
     }
     if Path::new("/run/systemd/system").exists() {
@@ -165,7 +173,7 @@ fn version(release: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-fn unit(program: &Path, idle: Duration) -> String {
+fn unit(idle: Duration) -> String {
     format!(
         "[Unit]
 Description=Holdfast: idle virtax machines hibernate and keep their connections
@@ -178,7 +186,7 @@ StartLimitBurst=10
 [Service]
 Type=notify
 EnvironmentFile={ENVIRONMENT}
-ExecStart={} daemon --idle {}
+ExecStart={PROGRAM} daemon --idle {}
 Restart=on-failure
 RestartSec=1
 # Only the failure that it does not come back from is one to OnFailure.
@@ -188,12 +196,11 @@ TimeoutStopSec=infinity
 [Install]
 WantedBy=multi-user.target
 ",
-        program.display(),
         idle.as_secs()
     )
 }
 
-fn let_go_unit(program: &Path) -> String {
+fn let_go_unit() -> String {
     format!(
         "[Unit]
 Description=Holdfast: wake every machine it put to sleep
@@ -202,11 +209,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 EnvironmentFile={ENVIRONMENT}
-ExecStart={} let-go
+ExecStart={PROGRAM} let-go
 Restart=on-failure
 RestartSec=5
-",
-        program.display()
+"
     )
 }
 
