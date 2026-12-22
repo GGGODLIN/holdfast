@@ -44,6 +44,8 @@ pub enum Act {
     /// Write down that it is ours.
     Record,
     Guard,
+    /// Guard it, and take it that something arrived while nobody did.
+    GuardLate,
     Hibernate,
     Wake,
     /// Put the packet program on its tap, which is a new one after each wake.
@@ -57,7 +59,7 @@ pub enum Act {
 /// What to do now.
 #[must_use]
 pub fn decide(facts: &Facts) -> &'static [Act] {
-    use Act::{Attach, Forget, Guard, Hibernate, Record, Release, Wake};
+    use Act::{Attach, Forget, Guard, GuardLate, Hibernate, Record, Release, Wake};
 
     let Cluster::At { phase, wanted } = facts.cluster else {
         let gone = facts.cluster == Cluster::Gone && (facts.ours || facts.guarded);
@@ -72,11 +74,11 @@ pub fn decide(facts: &Facts) -> &'static [Act] {
         // A user's own doing.
         _ if !facts.ours => &[],
         // It rests with nobody on guard, as after a restart of the host: what arrived meanwhile is not known.
-        (Phase::Hibernated, Phase::Hibernated) if !facts.guarded => &[Guard, Wake],
+        (Phase::Hibernated, Phase::Hibernated) if !facts.guarded => &[GuardLate, Wake],
         (Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],
-        (Phase::Running | Phase::Hibernated, Phase::Running | Phase::Hibernated) if !facts.guarded => &[Guard],
+        (Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) if !facts.guarded => &[Guard],
         // On its way. A wake now would be refused; what arrived is kept until it is there.
-        (Phase::Running | Phase::Hibernated, Phase::Running | Phase::Hibernated) => &[],
+        (Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) => &[],
         // Someone stopped or paused it: it is theirs now.
         _ => &[Release, Forget],
     }

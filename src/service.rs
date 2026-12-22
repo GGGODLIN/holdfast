@@ -73,6 +73,10 @@ pub async fn remove() -> Result<()> {
         // The daemon lets go of all by itself when it is stopped.
         let _ = systemctl(&["disable", "--now", "--quiet", NAME]);
         let _ = systemctl(&["stop", LET_GO_NAME]);
+        // That it failed on its way out is no matter, that it still runs is.
+        let state = Command::new("systemctl").args(["is-active", NAME]).output()?;
+        let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+        ensure!(["inactive", "failed"].contains(&state.as_str()), "the daemon does not stop: it is {state}");
     }
     if Record::open(RECORD)?.all()?.is_empty() && !crate::plane::guards()? {
         crate::plane::remove()?;

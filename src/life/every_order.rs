@@ -289,6 +289,7 @@ impl World {
         match act {
             Act::Record => self.ours = true,
             Act::Guard => self.guarded = true,
+            Act::GuardLate => (self.guarded, self.held) = (true, true),
             Act::Hibernate => {
                 if !(self.ours && self.guarded) {
                     return Err("told to hibernate before it was recorded and guarded".into());
@@ -448,4 +449,24 @@ fn an_idle_machine_does_come_to_rest() {
     });
     found.verdict().unwrap_or_else(|why| panic!("{why}"));
     assert!(rested);
+}
+
+/// Whoever stops a machine that rests has it stopped; until then it has no tap, and what comes for it would leave the
+/// host.
+#[test]
+fn it_is_not_let_go_while_it_still_rests() {
+    let facts = |phase, wanted| Facts {
+        cluster: Cluster::At { phase, wanted },
+        ours: true,
+        unsettled: false,
+        guarded: true,
+        news: false,
+        idle: false,
+    };
+    assert_eq!(decide(&facts(Phase::Hibernated, Phase::Other)), []);
+    assert_eq!(decide(&Facts { guarded: false, ..facts(Phase::Hibernated, Phase::Other) }), [Act::Guard]);
+    assert_eq!(decide(&facts(Phase::Other, Phase::Other)), [Act::Release, Act::Forget]);
+    // Found without its guard, what came is not known: should this wake fail, the next look has news to go by.
+    let unguarded = Facts { guarded: false, ..facts(Phase::Hibernated, Phase::Hibernated) };
+    assert_eq!(decide(&unguarded), [Act::GuardLate, Act::Wake]);
 }

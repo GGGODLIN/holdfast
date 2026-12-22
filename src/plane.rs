@@ -149,10 +149,10 @@ impl Plane {
         }
     }
 
-    /// Keeps the packets for the machine at `address` from virtax.
-    pub fn guard(&mut self, address: Ipv4Addr) -> Result<()> {
+    /// Keeps the packets for the machine at `address` from virtax; with `news`, something is taken to have come already.
+    pub fn guard(&mut self, address: Ipv4Addr, news: bool) -> Result<()> {
         let now = self.machine(address)?;
-        self.write(address, Machine { guarded: 1, news: 0, slept: now.slept + 1, ..now })
+        self.write(address, Machine { guarded: 1, news: news.into(), slept: now.slept + 1, ..now })
     }
 
     /// Lets them through again.

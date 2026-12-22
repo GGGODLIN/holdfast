@@ -109,7 +109,8 @@ HF_INLINE void hf_note_machine(struct hf_connection *connection, const struct hf
 		connection->opener_scale = segment->scale;
 		return;
 	}
-	if (hf_span(segment))
+	/* Only something new is an answer: it may be sending an older one again. */
+	if (hf_span(segment) && (first || hf_after(next, connection->machine_next)))
 		connection->owes = 0;
 	if (segment->flags & HF_FIN)
 		connection->machine_closed = 1;
@@ -170,9 +171,11 @@ HF_INLINE enum hf_verdict hf_judge(int guarded, const struct hf_connection *conn
 		return HF_HOLD_WAKE;
 	if (hf_after(segment->seq + segment->length, connection->machine_ack))
 		return HF_HOLD_WAKE;
+	if (segment->seq == connection->machine_ack)
+		return HF_HOLD;
 	/* A receiver answers whatever starts before what it waits for (RFC 9293, 3.10.7.4), and that is how a probe is
-	 * made. */
-	return segment->seq == connection->machine_ack ? HF_HOLD : HF_ANSWER;
+	 * made, with a byte or without. Longer data was lost on its way back: the machine settles that. */
+	return segment->length <= 1 ? HF_ANSWER : HF_HOLD_WAKE;
 }
 
 /* The segment that answers a probe: what the machine itself would send, from what it last sent. */

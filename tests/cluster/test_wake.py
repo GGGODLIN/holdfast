@@ -50,6 +50,12 @@ class Wake(unittest.TestCase):
         self.client.ask()
         self.capture = Capture(self.server.address)
 
+    def tap(self):
+        try:
+            return open(f"/sys/class/net/{self.server.tap()}/ifindex").read()
+        except FileNotFoundError:
+            return None
+
     def rest(self):
         self.keeper.sleep()
         until(lambda: self.server.phase() == "hibernated", 20, every=0.02)
@@ -84,6 +90,7 @@ class Wake(unittest.TestCase):
             def send():
                 sent.update(id=self.client.send(work=work), at=time.time())
 
+            tap = self.tap()
             timer = threading.Timer(1 + offset, send)
             timer.start()
             time.sleep(1)
@@ -96,6 +103,7 @@ class Wake(unittest.TestCase):
             # It had the request before it was told to sleep, and answered only once it had slept and woken.
             half_done += sent["at"] < told and answer["at"] > sent["at"] + work + 0.25
             until(lambda: self.server.phase() == "running", 20)
+            self.assertNotEqual(self.tap(), tap, "it never slept in this round")
         self.unharmed()
         self.assertEqual(len({h["id"] for h in self.client.find("reply")} & set(asked)), RACES)
         print(f"{RACES} of {RACES} answered; {half_done} had been taken by the machine before it slept")

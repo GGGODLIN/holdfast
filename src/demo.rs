@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 use virtax::{
-    Arrival, Bytes, Client, Exec, Machine, MachineId, Net, NetworkId, Phase, RemoveDisks, Size, Typed, Written,
+    Arrival, Bytes, Client, DiskId, Exec, Machine, MachineId, Net, NetworkId, Phase, RemoveDisks, Size, Typed, Written,
 };
 
 use crate::node::LABEL;
@@ -92,7 +92,7 @@ struct Said {
 /// What kept it from running to its end. The machines it made are removed either way.
 pub async fn run(asleep: Duration, record: Option<&Path>) -> Result<()> {
     let client = Client::from_env().await.context("the control API that VIRTAX_API names")?;
-    let mut made = Made { client: client.clone(), machines: Vec::new(), networks: Vec::new() };
+    let mut made = Made { client: client.clone(), disks: Vec::new(), machines: Vec::new(), networks: Vec::new() };
     let ran = tokio::select! {
         ran = both(&client, &mut made, asleep) => ran,
         _ = tokio::signal::ctrl_c() => Err(anyhow::anyhow!("stopped by hand")),
@@ -353,13 +353,16 @@ fn packet(line: &str) -> Option<Packet> {
 
 struct Made {
     client: Client,
+    disks: Vec<DiskId>,
     machines: Vec<MachineId>,
     networks: Vec<NetworkId>,
 }
 
 impl Made {
     async fn machine(&mut self, network: &NetworkId, args: Vec<String>) -> Result<Machine> {
-        let disk = self.client.disks().from_image(IMAGE).name("holdfast-demo").wait().await?;
+        let disk = self.client.disks().from_image(IMAGE).name("holdfast-demo").await?;
+        self.disks.push(disk.id.clone());
+        self.client.disk(&disk.id).ready().await?;
         let new = self.client.machines().create_oci(&disk.id, Size::new(1, Bytes::mib(256)));
         let machine = new.name("holdfast-demo").net(Net::new("eth0", network)).args(args).await?;
         self.machines.push(machine.id.clone());
@@ -378,6 +381,10 @@ impl Made {
             if let Err(why) = machine.remove().disks(RemoveDisks::All).await {
                 eprintln!("{id} is still there: {why}");
             }
+        }
+        for id in &self.disks {
+            // Most went with their machine.
+            let _ = self.client.disk(id).remove().await;
         }
         for id in &self.networks {
             if let Err(why) = self.client.network(id).remove().await {

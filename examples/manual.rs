@@ -18,7 +18,7 @@ async fn main() -> Result<()> {
         ["attach"] => Plane::open()?.attach()?,
         ["detach"] => plane::remove()?,
         ["manage", address] => Plane::open()?.manage(address.parse()?)?,
-        ["guard", address] => Plane::open()?.guard(address.parse()?)?,
+        ["guard", address] => Plane::open()?.guard(address.parse()?, false)?,
         ["unguard", address] => Plane::open()?.release(address.parse()?)?,
         ["show"] => {
             for found in Plane::open()?.machines()?.iter() {

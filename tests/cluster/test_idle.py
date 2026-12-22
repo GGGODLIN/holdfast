@@ -1,4 +1,7 @@
-"""T5 and a small T7: which machines sleep by themselves, which do not, and what is said of them."""
+"""T5 and T7: which machines sleep by themselves, which do not, and what is said of them.
+
+HOLDFAST_MACHINES sets how many sleep at once; the full run has 5.
+"""
 
 import json
 import os
@@ -10,6 +13,7 @@ from test_gate import ROOT, manual
 
 HOLDFAST = os.environ.get("HOLDFAST", str(ROOT / "target/debug/holdfast"))
 IDLE = 4
+MACHINES = int(os.environ.get("HOLDFAST_MACHINES", 2))
 ON = "holdfast=on"
 
 # Keeps a connection to the outside open until it is told to end by the file it leaves.
@@ -100,16 +104,17 @@ class Idle(unittest.TestCase):
         before.ask(30)
 
     def test_several_sleep_and_wake_each_on_its_own(self):
-        servers, client = [self.lab.server(label=ON) for _ in range(2)], self.lab.idler()
+        servers, client = [self.lab.server(label=ON) for _ in range(MACHINES)], self.lab.idler()
         # Opened, and never used before they sleep.
         connections = [self.lab.connect(client, server, idle=2, interval=2, probes=3) for server in servers]
         for server in servers:
             self.sleeps(server)
         time.sleep(8)
-        self.assertEqual([server.phase() for server in servers], ["hibernated"] * 2)
+        self.assertEqual([server.phase() for server in servers], ["hibernated"] * MACHINES)
         asked = [connection.send() for connection in connections]
         for connection, one in zip(connections, asked):
             self.assertEqual(connection.wait("reply", 30, id=one)["echo"], one * 2)
+        print(f"{MACHINES} asleep at once, each asked at the same moment: all answered")
 
     def test_what_its_user_put_away_is_left_alone(self):
         server, client = self.lab.server(label=ON), self.lab.idler()

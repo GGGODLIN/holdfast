@@ -30,8 +30,7 @@ MUTANTS = [
     (P2, "compare numbers that go round as plain ones", RULE, "return (__s32)(one - other) > 0;", "return one > other;"),
     (P2, "overlook a close", RULE, "(segment->flags & ~HF_PSH) != HF_ACK", "(segment->flags & HF_SYN)"),
     (P3, "answer no probe that carries its byte", RULE,
-     "return segment->seq == connection->machine_ack ? HF_HOLD : HF_ANSWER;",
-     "return segment->seq == connection->machine_ack || segment->length ? HF_HOLD : HF_ANSWER;"),
+     "return segment->length <= 1 ? HF_ANSWER : HF_HOLD_WAKE;", "return !segment->length ? HF_ANSWER : HF_HOLD_WAKE;"),
     (P3, "take the machine's place back when it repeats itself", RULE,
      "if (first || hf_after(next, connection->machine_next))\n\t\tconnection->machine_next = next;",
      "connection->machine_next = next;"),
@@ -44,6 +43,9 @@ MUTANTS = [
     (S1, "let its packets through before its new tap is watched", LIFE, "&[Attach, Release, Forget]", "&[Release, Attach, Forget]"),
     (S2, "wake it as soon as something arrives", LIFE,
      "(Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],", "_ if facts.news => &[Wake],"),
+    ("it_is_not_let_go_while_it_still_rests", "let a resting machine go as soon as someone stops it", LIFE,
+     "(Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) => &[],",
+     "(Phase::Hibernated, Phase::Running) | (Phase::Running, Phase::Hibernated) => &[],"),
 ]
 
 

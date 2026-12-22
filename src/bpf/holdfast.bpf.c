@@ -236,4 +236,4 @@ unread:
 	return TCX_NEXT;
 }
 
-char LICENSE[] SEC("license") = "Dual MIT/GPL";
+char LICENSE[] SEC("license") = "GPL";

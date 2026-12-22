@@ -255,7 +255,7 @@ proptest! {
     /// P3: a probe with nothing new is answered, and the peer takes the answer.
     #[test]
     fn a_probe_is_always_answered_and_the_answer_taken((truth, arrival) in (conversation(), arrival())) {
-        prop_assume!(!arrival.is_news(&truth) && arrival.from < 0);
+        prop_assume!(!arrival.is_news(&truth) && arrival.from < 0 && arrival.length <= 1);
         prop_assert_eq!(judge(true, Some(&truth.record), &arrival.segment(&truth)), Verdict::Answer);
         let answer = truth.record.answer();
         prop_assert!(truth.peer_takes(&answer), "{:?} not taken", answer);

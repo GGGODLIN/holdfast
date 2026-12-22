@@ -59,6 +59,7 @@ fn anything_new_wakes_the_machine() {
         ("a wider window", Segment { window: 71, ..probe() }),
         ("a closed window", Segment { window: 0, ..probe() }),
         ("a gap before it", Segment { seq: 1001, ..probe() }),
+        ("more old data than a probe has", Segment { seq: 998, length: 2, ..probe() }),
     ];
     for (what, segment) in news {
         assert_eq!(asleep(segment), Verdict::HoldAndWake, "{what}");
@@ -163,6 +164,18 @@ fn a_machine_owes_an_answer_from_the_peers_data_until_it_sends_some() {
     assert_eq!(connection.owes, 0, "nothing new was asked");
     connection.peer_sent(&Segment { seq: 1000, flags: ACK | FIN, length: 0, ..again });
     assert_eq!(connection.owes, 1, "a close is to be answered with one");
+}
+
+#[test]
+fn an_older_answer_sent_again_does_not_settle_a_new_request() {
+    let mut connection = quiet();
+    let says = |length| Segment { seq: 5000, ack: 1000, length, window: 80, flags: ACK, ..Segment::default() };
+    connection.machine_sent(&says(30));
+    connection.peer_sent(&Segment { seq: 1000, ack: 5030, length: 9, window: 70, flags: ACK, ..Segment::default() });
+    connection.machine_sent(&says(30));
+    assert_eq!(connection.owes, 1);
+    connection.machine_sent(&Segment { seq: 5030, ack: 1009, ..says(4) });
+    assert_eq!(connection.owes, 0);
 }
 
 #[test]

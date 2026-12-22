@@ -46,6 +46,8 @@ pub struct Node {
     turn: Semaphore,
     waiting: Mutex<HashMap<Ipv4Addr, Arc<Notify>>>,
     kept: Mutex<HashMap<String, Keeper>>,
+    /// The room in the pool that machines on their way to sleep will take.
+    promised: Mutex<HashMap<String, u128>>,
     /// Every machine is to be let go.
     leaving: AtomicBool,
 }
@@ -68,6 +70,7 @@ impl Node {
             turn: Semaphore::new(1),
             waiting: Mutex::default(),
             kept: Mutex::default(),
+            promised: Mutex::default(),
             leaving: AtomicBool::new(false),
         });
         let links = Links::open().context("the kernel's news of devices")?;
@@ -128,6 +131,14 @@ impl Node {
         let gone = recorded.iter().filter(|id| !machines.iter().any(|machine| machine.id.as_str() == *id));
         for id in gone {
             self.record.strike(id)?;
+        }
+        // Removed while nobody looked: there is nothing to guard.
+        let mut theirs = Vec::new();
+        for machine in &machines {
+            theirs.extend(addresses(machine)?);
+        }
+        for address in guarded.iter().filter(|address| !theirs.contains(address)) {
+            locked(&self.plane).leave(*address)?;
         }
         for machine in &machines {
             let id = machine.id.to_string();
@@ -336,7 +347,14 @@ impl Kept {
     async fn fits(&self) -> Result<bool> {
         let pool = timeout(ANSWER, self.node.client.pool()).await.context("no answer")??;
         let free: u128 = pool.volumes.iter().map(|one| one.size.whole().saturating_sub(one.used.whole())).sum();
-        Ok(free >= pool.reserve.whole() + self.memory)
+        // What others on their way to sleep are about to take is taken: they may have asked at the same moment.
+        let mut promised = locked(&self.node.promised);
+        promised.remove(self.id.as_str());
+        let fits = free >= pool.reserve.whole() + self.memory + promised.values().sum::<u128>();
+        if fits {
+            promised.insert(self.id.to_string(), self.memory);
+        }
+        Ok(fits)
     }
 
     /// What the machine itself says that keeps it awake.
@@ -469,6 +487,9 @@ impl World for Kept {
         let news = news || (rests && self.node.leaving.load(Ordering::Relaxed));
         let unsettled = self.told.is_some_and(|told| told.elapsed().unwrap_or_default() < ORDER_IS_SETTLED);
         let runs = cluster == Cluster::At { phase: Phase::Running, wanted: Phase::Running };
+        if rests || (runs && !ours) {
+            locked(&self.node.promised).remove(self.id.as_str());
+        }
         let awake = match &self.rest {
             _ if !runs || ours || guarded || !managed => None,
             Rest::WhenTold(told) => (!told.load(Ordering::Relaxed)).then_some(Awake::Lately(Duration::ZERO)),
@@ -477,7 +498,9 @@ impl World for Kept {
                 self.awake(after).await.unwrap_or_else(|why| Some(Awake::Silent(format!("{why:#}"))))
             }
         };
-        let facts = Facts { cluster, ours, unsettled, guarded, news, idle: runs && managed && awake.is_none() };
+        // Asked again: its label may have gone while it was looked at.
+        let may_sleep = || runs && self.managed.load(Ordering::Relaxed) && !self.node.leaving.load(Ordering::Relaxed);
+        let facts = Facts { cluster, ours, unsettled, guarded, news, idle: awake.is_none() && may_sleep() };
         self.show(&facts, awake.as_ref());
         self.done = cluster == Cluster::Gone && !ours && !guarded
             || !managed && !ours && !guarded && cluster != Cluster::Unreachable;
@@ -490,11 +513,11 @@ impl World for Kept {
                 self.told = Some(SystemTime::now());
                 self.node.record.add(self.id.as_str())?;
             }
-            Act::Guard => {
+            Act::Guard | Act::GuardLate => {
                 let mut plane = self.plane();
                 let late = plane.late();
                 for address in &self.addresses {
-                    plane.guard(*address)?;
+                    plane.guard(*address, act == Act::GuardLate)?;
                 }
                 drop(plane);
                 self.late = late;
@@ -564,6 +587,7 @@ impl Drop for Kept {
                 eprintln!("{}: {why:#}", self.id);
             }
         }
+        locked(&self.node.promised).remove(self.id.as_str());
         self.node.report.forget(self.id.as_str());
     }
 }
