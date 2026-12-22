@@ -77,13 +77,7 @@ pub async fn remove() -> Result<()> {
     if Record::open(RECORD)?.all()?.is_empty() && !crate::plane::guards()? {
         crate::plane::remove()?;
     } else {
-        let settings = fs::read_to_string(ENVIRONMENT).unwrap_or_default();
-        for (name, value) in settings.lines().filter_map(|line| line.split_once('=')) {
-            if std::env::var_os(name).is_none() {
-                // SAFETY: nothing else of this process reads or writes the environment yet.
-                unsafe { std::env::set_var(name, value) };
-            }
-        }
+        settings();
         let let_go = async { Node::open(RECORD, STATUS).await?.let_go(LET_GO).await };
         let_go.await.context("nothing was taken away, as some machines still need it")?;
         crate::plane::remove()?;
@@ -99,6 +93,17 @@ pub async fn remove() -> Result<()> {
         let _ = systemctl(&["reset-failed", NAME, LET_GO_NAME]);
     }
     Ok(())
+}
+
+/// Takes what is not said of the API from what `start` was told.
+pub fn settings() {
+    let settings = fs::read_to_string(ENVIRONMENT).unwrap_or_default();
+    for (name, value) in settings.lines().filter_map(|line| line.split_once('=')) {
+        if std::env::var_os(name).is_none() {
+            // SAFETY: called before anything else of this process reads or writes the environment.
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
 }
 
 fn gone(removed: std::io::Result<()>) -> std::io::Result<()> {

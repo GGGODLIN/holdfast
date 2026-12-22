@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use holdfast::node::Node;
 use holdfast::report::{self, STATUS, States};
-use holdfast::service;
+use holdfast::{demo, service};
 use tokio::signal::unix::{SignalKind, signal};
 
 /// Lets idle virtax machines hibernate without their TCP connections breaking.
@@ -35,6 +35,16 @@ enum What {
     },
     /// Wake every machine it put to sleep, then leave nothing of Holdfast on this worker
     Remove,
+    /// Show the difference on this cluster: one conversation with a machine that is simply hibernated, and the same
+    /// with one that Holdfast keeps
+    Demo {
+        /// How long the machine sleeps each time
+        #[arg(long, value_name = "SECONDS", default_value_t = 20)]
+        asleep: u64,
+        /// Write everything that happened to this file, as JSON
+        #[arg(long, value_name = "FILE")]
+        record: Option<PathBuf>,
+    },
     #[command(hide = true)]
     LetGo,
     #[command(hide = true)]
@@ -56,6 +66,13 @@ async fn main() -> Result<()> {
         What::Remove => {
             service::remove().await?;
             println!("Holdfast is gone. Every machine it put to sleep is awake.");
+        }
+        What::Demo { asleep, record } => {
+            if !service::runs() {
+                bail!("Holdfast does not run here: start it with holdfast start");
+            }
+            service::settings();
+            demo::run(Duration::from_secs(asleep), record.as_deref()).await?;
         }
         What::LetGo => Node::open(service::RECORD, STATUS).await?.let_go(service::LET_GO).await?,
         What::Daemon { idle } => {
