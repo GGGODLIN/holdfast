@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { parseRecording } from './recording.js';
+import { parseRecording, stateAt } from './recording.js';
 import { advance, beatAfter, beatAt, beatBefore, paceAt, scaleOf, timelineOf } from './timeline.js';
 
-const recording = parseRecording(readFileSync(new URL('./recording.json', import.meta.url), 'utf8'));
+const shipped = readFileSync(new URL('./recording.json', import.meta.url), 'utf8');
+const recording = parseRecording(shipped);
 const timeline = timelineOf(recording);
 const legs = [recording.alone, recording.kept];
 const near = (one, other, what) => assert.ok(Math.abs(one - other) < 1e-6, `${what}: ${one} is not ${other}`);
@@ -113,4 +114,28 @@ test('playing skips nothing, however long a frame takes', () => {
   let time = from;
   for (let frame = 0; frame < 1000; frame += 1) time = advance(timeline, time, whole / 1000);
   near(time, to, 'frame by frame');
+});
+
+test('on every beat both runs have the answers the recording has by then', () => {
+  const answers = JSON.parse(shipped).legs.map(({ moments }) => {
+    const slept = moments.find(({ what }) => what === 'the machine is hibernated').at;
+    return moments.filter(({ what }) => what.startsWith('has the answer to request')).map(({ at }) => at - slept);
+  });
+  const wrong = timeline.beats.flatMap((beat) =>
+    legs.flatMap((leg, index) => {
+      const due = answers[index].filter((at) => at <= beat).length;
+      const { answered } = stateAt(leg, timeline.toLeg(leg, beat));
+      return answered === due ? [] : [`${leg.holdfast ? 'with' : 'without'} Holdfast at ${beat}: ${answered}, not ${due}`];
+    }),
+  );
+  assert.deepEqual(wrong, []);
+});
+
+test('the ends of the axis are its ends to the last digit, at every width', () => {
+  const { from, to } = timeline;
+  const wrong = Array.from({ length: 1801 }, (_, more) => 200 + more).filter((width) => {
+    const { toX, toTime } = scaleOf(timeline, width);
+    return toTime(0) !== from || toTime(width) !== to || toX(from) !== 0 || toX(to) !== width;
+  });
+  assert.deepEqual(wrong, []);
 });

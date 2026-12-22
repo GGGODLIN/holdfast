@@ -8,13 +8,16 @@ const COARSE_SQUARES = 60;
 const FINE_SQUARES = 24;
 const NARROW = 640;
 
+const NANOSECOND = 1e-9;
+
 const SLOWER = [1, 2, 5, 10, 20, 30, 50, 100];
 const CLOSE_UP_SECONDS = 14;
 
 export const timelineOf = ({ alone, kept }) => {
   const legs = [alone, kept];
   const toShared = (leg, at) => at - leg.sleptAt;
-  const toLeg = (leg, time) => time + leg.sleptAt;
+  // There and back the last digit may get lost, and with it what happens at that very moment.
+  const toLeg = (leg, time) => time + leg.sleptAt + NANOSECOND;
   const from = Math.floor(Math.min(...legs.map((leg) => toShared(leg, 0))));
   const to = Math.ceil(Math.max(...legs.map((leg) => toShared(leg, leg.end))));
 
@@ -78,11 +81,14 @@ export const scaleOf = ({ from, to, close }, width) => {
     x: squares.slice(0, index).reduce((sum, count) => sum + count, 0) * square,
     width: squares[index] * square,
   }));
+  // The parts of the axis need not add up to all of it, but its end is where playing begins anew.
   const toX = (time) => {
+    if (time >= to) return width;
     const section = sections.findLast((one) => one.from <= time) ?? sections[0];
     return Math.min(width, Math.max(0, section.x + ((time - section.from) / section.unit) * square));
   };
   const toTime = (x) => {
+    if (x >= width) return to;
     const section = sections.findLast((one) => one.x <= x) ?? sections[0];
     return Math.min(to, Math.max(from, section.from + ((x - section.x) / square) * section.unit));
   };

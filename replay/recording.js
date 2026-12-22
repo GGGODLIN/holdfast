@@ -84,12 +84,12 @@ const tapsOf = (packets, isClients, path) => {
 };
 
 /** Each packet once, with every sighting of it. One that never came in from its sender was made on the way. */
-const tripsOf = (packets, taps, isClients) => {
+const tripsOf = (packets, isClients, enters) => {
   const trips = [];
   for (const packet of packets) {
     const { at, device, out, flags, length } = packet;
     const byClient = isClients(packet);
-    const entered = !out && device === (byClient ? taps.client : taps.machine);
+    const entered = enters(packet);
     const known = entered
       ? null
       : trips.findLast(
@@ -120,9 +120,10 @@ const kindOf = ({ flags, length }, owed) => {
   return owed ? 'acknowledgement' : 'probe';
 };
 
-const settles = (act, trip) => {
-  if (!trip.entered || act.kind === 'probe' || act.kind === 'goodbye') return true;
-  return act.kind === 'opening' ? trip.flags.includes('S') : trip.length > 0 || trip.flags.includes('R');
+// A bare acknowledgement answers a probe and nothing else, and it is all the host ever sends.
+const settles = ({ kind }, { flags, length }) => {
+  if (kind === 'opening') return flags.includes('S');
+  return kind === 'probe' || length > 0 || flags.includes('R');
 };
 
 /** What the client sent, one after the other, each with what became of it and what came back. */
@@ -152,13 +153,18 @@ const actsOf = (trips, taps, requests, path) => {
     act.packets.push(...trip.packets);
     if (trip.byClient) continue;
     const arrived = trip.packets.find(({ device, out }) => out && device === taps.client);
-    if (!arrived) continue;
-    owed ||= trip.length > 0 || /[SF]/.test(trip.flags);
+    if (arrived) owed ||= trip.length > 0 || /[SF]/.test(trip.flags);
     if (act.back !== null || !settles(act, trip)) continue;
-    if (!trip.entered && act.fate === 'held') act.fate = 'answered';
+    const reset = trip.flags.includes('R');
+    // The machine answers what it got and nothing else, and a reset the host does not send.
+    if (trip.entered !== (act.fate === 'delivered') || (reset && act.fate === 'held')) {
+      refuse(`${path} do not agree on where a packet went`);
+    }
+    if (!arrived) continue;
+    if (act.fate === 'held') act.fate = 'answered';
     act.by = trip.entered ? 'machine' : act.fate === 'answered' ? 'host' : 'outside';
     act.back = arrived.at;
-    act.reset = trip.flags.includes('R');
+    act.reset = reset;
   }
   return acts;
 };
@@ -190,7 +196,7 @@ const phasesOf = (moments, acts, holdfast) => {
   const kept = holdfast ? acts.filter(({ fate }) => fate === 'answered' || fate === 'held') : [];
   const signs = [
     ...moments.map(({ at, kind }) => ({ at, sign: kind })),
-    ...kept.map(({ at, fate, kind }) => ({ at, sign: fate === 'held' && kind !== 'probe' ? 'news' : 'guarded' })),
+    ...kept.map(({ at, kind }) => ({ at, sign: kind === 'probe' ? 'guarded' : 'news' })),
   ].sort((one, other) => one.at - other.at);
   const phases = [{ state: 'awake', from: 0 }];
   for (const { at, sign } of signs) {
@@ -208,8 +214,7 @@ const legOf = (raw, path) => {
 
   const { holdfast, client, server, outcome } = raw;
   const moments = raw.moments.map((moment, index) => momentOf(moment, `${path}.moments[${index}]`));
-  const packets = raw.packets.toSorted((one, other) => one.at - other.at);
-  const ends = new Set(packets.map(({ from, to }) => [from, to].sort().join(' ')));
+  const ends = new Set(raw.packets.map(({ from, to }) => [from, to].sort().join(' ')));
   const between = [...ends][0].split(' ');
   const isOf = (address) => between.some((end) => end.startsWith(`${address}.`));
   if (ends.size !== 1 || !isOf(client) || !isOf(server)) {
@@ -217,11 +222,22 @@ const legOf = (raw, path) => {
   }
 
   const isClients = ({ from }) => from.startsWith(`${client}.`);
-  const taps = tapsOf(packets, isClients, `${path}.packets`);
+  const taps = tapsOf(raw.packets, isClients, `${path}.packets`);
+  const enters = (packet) => !packet.out && packet.device === (isClients(packet) ? taps.client : taps.machine);
+  // What the host sends on at once is seen twice at the same moment. It came in from its sender first.
+  const packets = raw.packets.toSorted((one, other) => one.at - other.at || enters(other) - enters(one));
   const requests = requestsOf(moments, `${path}.moments`);
-  const sent = actsOf(tripsOf(packets, taps, isClients), taps, requests, `${path}.packets`);
+  const sent = actsOf(tripsOf(packets, isClients, enters), taps, requests, `${path}.packets`);
   const acts = [...sent, ...unsentOf(requests, sent)].sort((one, other) => one.at - other.at);
   const phases = phasesOf(moments, acts, holdfast);
+  // Asked for, accepted, and the last step seen at both ends too.
+  const confirmed = ({ packets: seen }) =>
+    [taps.client, taps.machine].every((tap) =>
+      seen.some((packet) => packet.device === tap && isClients(packet) && !packet.flags.includes('S')),
+    );
+  const openedAt =
+    acts.find((act) => act.kind === 'opening' && act.back !== null && confirmed(act))?.back ??
+    refuse(`${path}.packets do not show the connection opening`);
   const sleptAt = moments.find(({ kind }) => kind === 'hibernated')?.at ?? refuse(`${path}.moments have no sleep`);
   const first = requests.find(({ askedAt }) => askedAt > sleptAt) ?? refuse(`${path}.moments end with the sleep`);
   const lost = moments.find(({ kind }) => kind === 'lost');
@@ -260,7 +276,7 @@ const legOf = (raw, path) => {
     acts,
     phases,
     first,
-    openedAt: acts.find(({ kind }) => kind === 'opening')?.back ?? Infinity,
+    openedAt,
     lostAt,
     sleptAt,
     byHand: moments.some(({ kind }) => kind === 'hibernates'),

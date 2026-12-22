@@ -254,6 +254,30 @@ test('the shipped recording is read, and its packets bear its outcome out', () =
   assert.deepEqual([...new Set(asleep.map(({ fate }) => fate))].sort(), ['answered', 'held']);
 });
 
+const appended = (leg, ...more) => ({ ...leg, packets: [...leg.packets, ...more.flat()].sort((one, other) => one.at - other.at) });
+const missing = (leg, at, device) => ({
+  ...leg,
+  packets: leg.packets.filter((one) => one.device !== device || Math.abs(one.at - at) > 1e-6),
+});
+
+test('in which order sightings of the same moment are written down changes nothing', () => {
+  const backwards = (whole) => ({ ...whole, legs: whole.legs.map((leg) => ({ ...leg, packets: leg.packets.toReversed() })) });
+  assert.deepEqual(read(backwards(recording())), read(recording()));
+  assert.deepEqual(read(backwards(JSON.parse(shipped))), parseRecording(shipped));
+});
+
+test('what the host sends after it held a request is not the answer to it, and the machine wakes', () => {
+  const leg = read(recording(alone(), appended(kept(), appears(19.0052, '.')))).kept;
+  const held = leg.acts.find(({ at }) => at === 19.005);
+  assert.deepEqual([held.fate, held.by, held.back], ['held', null, null]);
+  assert.deepEqual(leg.phases.at(-2), { state: 'waking', from: 19.005 });
+});
+
+test('a connection whose first try got lost is open from when the next was accepted', () => {
+  const leg = read(recording(appended(alone(), stops(0.2, 'S')), kept())).alone;
+  assert.deepEqual([0.5, 1.5].map((at) => stateAt(leg, at).connection), ['none', 'open']);
+});
+
 const places = (value, path = []) =>
   value === null || typeof value !== 'object'
     ? [path]
@@ -347,4 +371,61 @@ test('two runs that cannot be laid side by side are refused', () => {
     ),
   };
   for (const [what, odd] of Object.entries(cases)) assert.ok(refusal(odd), what);
+});
+
+test('packets that contradict each other are refused, not guessed at', () => {
+  const cases = {
+    'the machine answers a probe that never reached it': [alone(), missing(kept(), 5.0001, 'tap-machine')],
+    'the machine answers a request that never reached it': [alone(), missing(kept(), 2.0051, 'tap-machine')],
+    'the machine answers what never reached it, and the client does not get it': [
+      alone(),
+      missing(missing(kept(), 5.0001, 'tap-machine'), 5.0011, 'tap-client'),
+    ],
+    'a probe reaches the machine and is answered from nowhere': [alone(), missing(kept(), 5.001, 'tap-machine')],
+    'a reset comes back for what never left the host': [missing(alone(), 6, 'way-out'), kept()],
+  };
+  for (const [what, legs] of Object.entries(cases)) {
+    assert.match(refusal(recording(...legs)) ?? 'it is taken', /^legs\[\d\]\.packets do not agree/, what);
+  }
+});
+
+test('a connection that is not seen to open, step by step at both ends, is refused', () => {
+  const steps = ['asks', 'is asked', 'accepts', 'is accepted', 'confirms', 'is confirmed'];
+  for (const whole of [recording(), JSON.parse(shipped)]) {
+    for (const leg of [0, 1]) {
+      steps.forEach((step, gone) => {
+        const odd = structuredClone(whole);
+        odd.legs[leg].packets.splice(gone, 1);
+        assert.match(refusal(odd) ?? 'it is taken', new RegExp(`^legs\\[${leg}\\]\\.packets `), `leg ${leg}: ${step}`);
+      });
+    }
+  }
+});
+
+test('with any one sighting lost the page says the same or less, or nothing, but nothing else', () => {
+  const whole = parseRecording(shipped);
+  // Without its sign a turn is not seen before the cluster tells of it, and an answer that is not seen is none.
+  const less = { 'falling asleep': 'awake', waking: 'asleep', answered: 'held' };
+  const same = (now, before) => now === before || now === less[before];
+  const taken = { alone: 0, kept: 0 };
+  for (const [index, name] of ['alone', 'kept'].entries()) {
+    whole[name].packets.forEach((packet, gone) => {
+      const raw = JSON.parse(shipped);
+      raw.legs[index].packets.splice(gone, 1);
+      if (refusal(raw) !== null) return;
+      taken[name] += 1;
+      const leg = read(raw)[name];
+      const what = `${name} without packets[${gone}]`;
+      for (const act of leg.acts) {
+        const before = whole[name].acts.find(({ at }) => Math.abs(at - act.at) < 0.001);
+        assert.ok(same(act.fate, before.fate), `${what}: ${act.fate}, not ${before.fate}`);
+        assert.ok(act.by === before.by || act.by === null, `${what}: by ${act.by}, not ${before.by}`);
+      }
+      for (const { from } of [...leg.phases, ...whole[name].phases]) {
+        const [now, before] = [leg, whole[name]].map((one) => stateAt(one, from).machine);
+        assert.ok(same(now, before), `${what}: ${now} at ${from}, not ${before}`);
+      }
+    });
+  }
+  assert.ok(taken.alone > 10 && taken.kept > 30, JSON.stringify(taken));
 });

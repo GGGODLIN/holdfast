@@ -199,8 +199,9 @@ const stageOf = (timeline, views, speed) => {
     write(byId('reading'), clockOf(now, pace < 1 ? 3 : 2));
     write(byId('pace'), paceOf(speed() * pace));
     write(byId('play'), playing ? 'Pause' : 'Play');
-    // A screen reader would read out every frame.
-    if (!playing) slider.setAttribute('aria-valuetext', spokenOf(now, states));
+    // While it plays, only of its events: a screen reader would read out every frame.
+    const spoken = spokenOf(playing ? beatAt(timeline, now) : now, states);
+    if (slider.getAttribute('aria-valuetext') !== spoken) slider.setAttribute('aria-valuetext', spoken);
   };
   return {
     lay,
