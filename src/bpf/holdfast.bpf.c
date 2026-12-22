@@ -16,9 +16,16 @@
 
 struct machine {
 	__u32 guarded;
-	__u32 pad;
+	__u32 news; /* something was held that the machine has to deal with itself */
 	__u64 answered;
 	__u64 held;
+	__u64 slept; /* how often it was guarded */
+};
+
+struct connection {
+	struct hf_connection both;
+	__u32 pad;
+	__u64 used; /* when something other than a bare acknowledgement last passed, by the clock that stops in sleep */
 };
 
 struct key {
@@ -42,16 +49,24 @@ struct {
 	__uint(max_entries, 65536);
 	__uint(map_flags, BPF_F_NO_PREALLOC);
 	__type(key, struct key);
-	__type(value, struct hf_connection);
+	__type(value, struct connection);
 	__uint(pinning, LIBBPF_PIN_BY_NAME);
 } hf_connections SEC(".maps");
 
-static __always_inline struct hf_connection *connection_of(const struct key *key)
+/* The address of each machine that has news, once until it is let go: so that it is woken at once. What counts is
+ * `news` itself, which stays when nobody reads this. */
+struct {
+	__uint(type, BPF_MAP_TYPE_RINGBUF);
+	__uint(max_entries, 65536);
+	__uint(pinning, LIBBPF_PIN_BY_NAME);
+} hf_news SEC(".maps");
+
+static __always_inline struct connection *connection_of(const struct key *key)
 {
-	struct hf_connection *known = bpf_map_lookup_elem(&hf_connections, key);
+	struct connection *known = bpf_map_lookup_elem(&hf_connections, key);
 
 	if (!known) {
-		struct hf_connection none = {};
+		struct connection none = {};
 
 		bpf_map_update_elem(&hf_connections, key, &none, BPF_NOEXIST);
 		known = bpf_map_lookup_elem(&hf_connections, key);
@@ -125,7 +140,7 @@ SEC("classifier")
 int holdfast_tap(struct __sk_buff *skb)
 {
 	struct machine *sender, *receiver;
-	struct hf_connection *connection;
+	struct connection *connection;
 	__u8 header[HF_TCP_MAX] = {};
 	struct hf_segment segment;
 	struct iphdr ip;
@@ -165,9 +180,16 @@ int holdfast_tap(struct __sk_buff *skb)
 		key.peer = ip.daddr;
 		__builtin_memcpy(key.machine_port, header, 2);
 		__builtin_memcpy(key.peer_port, header + 2, 2);
-		connection = connection_of(&key);
-		if (connection)
-			hf_note_machine(connection, &segment);
+		if (segment.flags & HF_RST) {
+			bpf_map_delete_elem(&hf_connections, &key);
+		} else {
+			connection = connection_of(&key);
+			if (connection) {
+				hf_note_machine(&connection->both, &segment);
+				if (hf_span(&segment))
+					connection->used = bpf_ktime_get_ns();
+			}
+		}
 	}
 	if (!receiver)
 		return TCX_NEXT;
@@ -177,17 +199,29 @@ int holdfast_tap(struct __sk_buff *skb)
 	__builtin_memcpy(key.machine_port, header + 2, 2);
 	__builtin_memcpy(key.peer_port, header, 2);
 	connection = bpf_map_lookup_elem(&hf_connections, &key);
-	switch (hf_judge(receiver->guarded, connection, &segment)) {
+	switch (hf_judge(receiver->guarded, connection ? &connection->both : 0, &segment)) {
 	case HF_PASS:
+		if (segment.flags & HF_RST) {
+			bpf_map_delete_elem(&hf_connections, &key);
+			return TCX_NEXT;
+		}
 		connection = connection_of(&key);
-		if (connection)
-			hf_note_peer(connection, &segment);
+		if (connection) {
+			hf_note_peer(&connection->both, &segment);
+			if (hf_span(&segment))
+				connection->used = bpf_ktime_get_ns();
+		}
 		return TCX_NEXT;
 	case HF_ANSWER:
 		if (!connection)
 			return TCX_DROP;
 		__sync_fetch_and_add(&receiver->answered, 1);
-		return answer(skb, &ip, header, length, segment.length, connection);
+		return answer(skb, &ip, header, length, segment.length, &connection->both);
+	case HF_HOLD_WAKE:
+		__sync_fetch_and_add(&receiver->held, 1);
+		if (!__sync_lock_test_and_set(&receiver->news, 1))
+			bpf_ringbuf_output(&hf_news, &ip.daddr, sizeof(ip.daddr), 0);
+		return TCX_DROP;
 	default:
 		__sync_fetch_and_add(&receiver->held, 1);
 		return TCX_DROP;

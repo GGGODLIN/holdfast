@@ -14,10 +14,18 @@
 #define HF_PSH 0x08
 #define HF_ACK 0x10
 #define HF_URG 0x20
+/* Not on the wire: its options make no sense, or say something this rule does not weigh. */
+#define HF_ODD 0x80
 
 #define HF_TCP_MIN 20
 #define HF_TCP_MAX 60
 #define HF_TCP_STAMPED 32
+
+#define HF_OPTION_END 0
+#define HF_OPTION_NOTHING 1
+#define HF_OPTION_SCALE 3
+#define HF_OPTION_OUT_OF_ORDER 5 /* a selective acknowledgement */
+#define HF_OPTION_STAMP 8
 
 /* What a packet's TCP header says, in the host's byte order. */
 struct hf_segment {
@@ -29,6 +37,8 @@ struct hf_segment {
 	__u16 window;
 	__u8 flags;
 	__u8 stamped;
+	__u8 scale; /* one more than the shift of later windows that an opening segment asks for */
+	__u8 pad[3];
 };
 
 /* What passed on one connection of a managed machine, both ways. */
@@ -44,6 +54,10 @@ struct hf_connection {
 	__u8 machine_seen;
 	__u8 peer_seen;
 	__u8 stamped;
+	__u8 owes; /* the peer sent something the machine has sent nothing after */
+	__u8 machine_closed;
+	__u8 peer_closed;
+	__u8 opener_scale; /* what the first segment asked for */
 	__u8 pad;
 };
 
@@ -66,17 +80,47 @@ HF_INLINE int hf_after(__u32 one, __u32 other)
 	return (__s32)(one - other) > 0;
 }
 
+/* A segment that opens a connection acknowledges nothing: the number in its place is no number. What was known under
+ * the same addresses and ports was of another connection. */
+HF_INLINE int hf_opens(const struct hf_segment *segment)
+{
+	return (segment->flags & (HF_SYN | HF_ACK)) == HF_SYN;
+}
+
+/* The window a segment tells of, as a later one would write it: the second half of an opening does not scale its own
+ * yet, and scaling holds only when both halves ask for it (RFC 7323, 2.2). */
+HF_INLINE __u16 hf_window(const struct hf_connection *connection, const struct hf_segment *segment)
+{
+	__u32 shift = segment->scale - 1;
+
+	if (!(segment->flags & HF_SYN) || !segment->scale || !connection->opener_scale || shift > 14)
+		return segment->window;
+	return segment->window >> shift;
+}
+
+/* One side counts as seen from its first segment that acknowledges something: the numbers before mean less. */
 HF_INLINE void hf_note_machine(struct hf_connection *connection, const struct hf_segment *segment)
 {
 	__u32 next = segment->seq + hf_span(segment);
-	int first = !connection->machine_seen || segment->flags & HF_SYN;
+	int first = !connection->machine_seen;
 
+	if (hf_opens(segment)) {
+		__builtin_memset(connection, 0, sizeof(*connection));
+		connection->opener_scale = segment->scale;
+		return;
+	}
+	if (hf_span(segment))
+		connection->owes = 0;
+	if (segment->flags & HF_FIN)
+		connection->machine_closed = 1;
+	if (!(segment->flags & HF_ACK))
+		return;
 	/* What it sends again, or its own probe, starts before what it already sent. */
 	if (first || hf_after(next, connection->machine_next))
 		connection->machine_next = next;
 	if (first || hf_after(segment->ack, connection->machine_ack))
 		connection->machine_ack = segment->ack;
-	connection->machine_window = segment->window;
+	connection->machine_window = hf_window(connection, segment);
 	connection->machine_stamp = segment->stamp;
 	connection->machine_echo = segment->echo;
 	connection->stamped = segment->stamped;
@@ -86,13 +130,27 @@ HF_INLINE void hf_note_machine(struct hf_connection *connection, const struct hf
 HF_INLINE void hf_note_peer(struct hf_connection *connection, const struct hf_segment *segment)
 {
 	__u32 next = segment->seq + hf_span(segment);
-	int first = !connection->peer_seen || segment->flags & HF_SYN;
+	int first = !connection->peer_seen;
 
-	if (first || hf_after(next, connection->peer_next))
+	if (hf_opens(segment)) {
+		__builtin_memset(connection, 0, sizeof(*connection));
+		connection->opener_scale = segment->scale;
+		connection->owes = 1;
+		return;
+	}
+	if (segment->flags & HF_FIN)
+		connection->peer_closed = 1;
+	if (!(segment->flags & HF_ACK))
+		return;
+	if (first || hf_after(next, connection->peer_next)) {
 		connection->peer_next = next;
+		/* A close after its own is the last word. */
+		if (segment->length || (segment->flags & HF_FIN && !connection->machine_closed))
+			connection->owes = 1;
+	}
 	if (first || hf_after(segment->ack, connection->peer_ack))
 		connection->peer_ack = segment->ack;
-	connection->peer_window = segment->window;
+	connection->peer_window = hf_window(connection, segment);
 	connection->peer_seen = 1;
 }
 
@@ -112,7 +170,8 @@ HF_INLINE enum hf_verdict hf_judge(int guarded, const struct hf_connection *conn
 		return HF_HOLD_WAKE;
 	if (hf_after(segment->seq + segment->length, connection->machine_ack))
 		return HF_HOLD_WAKE;
-	/* A receiver answers whatever starts before what it waits for, and that is how a probe is made. */
+	/* A receiver answers whatever starts before what it waits for (RFC 9293, 3.10.7.4), and that is how a probe is
+	 * made. */
 	return segment->seq == connection->machine_ack ? HF_HOLD : HF_ANSWER;
 }
 
@@ -127,6 +186,7 @@ HF_INLINE void hf_answer(const struct hf_connection *connection, struct hf_segme
 	answer->window = connection->machine_window;
 	answer->flags = HF_ACK;
 	answer->stamped = connection->stamped;
+	answer->scale = 0;
 }
 
 HF_INLINE __u32 hf_get32(const __u8 *at)
@@ -160,27 +220,33 @@ HF_INLINE __u32 hf_read(const __u8 *header, __u32 total, struct hf_segment *segm
 	segment->stamp = 0;
 	segment->echo = 0;
 	segment->stamped = 0;
+	segment->scale = 0;
 	for (step = 0; step < HF_TCP_MAX - HF_TCP_MIN; step++) {
-		__u8 kind;
+		__u8 kind, size;
 
-		if (at >= length || at > HF_TCP_MAX - 10)
+		if (at >= length || at > HF_TCP_MAX - 1)
 			break;
 		kind = header[at];
-		if (kind == 0)
+		if (kind == HF_OPTION_END)
 			break;
-		if (kind == 1) {
+		if (kind == HF_OPTION_NOTHING) {
 			at++;
 			continue;
 		}
-		if (kind == 8 && header[at + 1] == 10 && at + 10 <= length) {
+		size = at + 1 < length && at < HF_TCP_MAX - 1 ? header[at + 1] : 0;
+		if (size < 2 || at + size > length || kind == HF_OPTION_OUT_OF_ORDER ||
+		    (kind == HF_OPTION_STAMP && size != 10) || (kind == HF_OPTION_SCALE && size != 3)) {
+			segment->flags |= HF_ODD;
+			break;
+		}
+		if (kind == HF_OPTION_SCALE && at <= HF_TCP_MAX - 3)
+			segment->scale = header[at + 2] + 1;
+		if (kind == HF_OPTION_STAMP && at <= HF_TCP_MAX - 10) {
 			segment->stamp = hf_get32(header + at + 2);
 			segment->echo = hf_get32(header + at + 6);
 			segment->stamped = 1;
-			break;
 		}
-		if (header[at + 1] < 2)
-			break;
-		at += header[at + 1];
+		at += size;
 	}
 	return length;
 }

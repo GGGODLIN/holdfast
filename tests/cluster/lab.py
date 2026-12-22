@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-IMAGE = "docker.io/library/python:3.14-alpine"
+IMAGE = "mirror.gcr.io/library/python:3.14-alpine"  # Docker Hub allows too few pulls for a test run
 PORT = 9000
 
 SERVER = r"""
@@ -70,7 +70,7 @@ for line in sys.stdin:
 ESTABLISHED = 1
 
 
-def run(*words, check=True, timeout=60):
+def run(*words, check=True, timeout=150):
     done = subprocess.run(words, capture_output=True, text=True, timeout=timeout)
     if check and done.returncode:
         raise AssertionError(f"{' '.join(words)} failed: {done.stdout[-400:]}{done.stderr[-400:]}")
@@ -211,7 +211,7 @@ class Lab:
         self.network = vx("network", "create", "--name", self.tag)["id"]
 
     def start(self, *args, label=None, image=IMAGE):
-        disk = vx("disk", "from-image", image, "--architecture", "arm64" if os.uname().machine == "aarch64" else "amd64",
+        disk = vx("disk", "from-image", image, "--architecture", "arm64" if os.uname().machine == "aarch64" else "x86-64",
                   "--name", self.tag)["id"]
         vx("disk", "wait", disk)
         record = vx("machine", "create", disk, "--name", self.tag, "--cpus", "1", "--memory", "256M", "--net",
@@ -239,6 +239,9 @@ class Lab:
         return client
 
     def close(self):
+        if os.environ.get("HOLDFAST_LEAVE"):
+            print("left:", *(f"{m.id} {m.address} {m.tap()}" for m in self.machines))
+            return
         for client in self.clients:
             client.close()
         for machine in self.machines:

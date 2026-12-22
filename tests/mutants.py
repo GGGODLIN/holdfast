@@ -15,6 +15,9 @@ RULE = "src/bpf/rule.h"
 P1 = "an_answer_never_acknowledges_more_than_the_machine_did"
 P2 = "news_always_wakes_the_machine"
 P3 = "a_probe_is_always_answered_and_the_answer_taken"
+LIFE = "src/life.rs"
+S1 = "every_request_is_answered_in_the_end"
+S2 = "no_wake_is_sent_before_the_machine_rests"
 
 MUTANTS = [
     (P1, "acknowledge all the peer sent", RULE,
@@ -32,6 +35,15 @@ MUTANTS = [
     (P3, "take the machine's place back when it repeats itself", RULE,
      "if (first || hf_after(next, connection->machine_next))\n\t\tconnection->machine_next = next;",
      "connection->machine_next = next;"),
+    (S1, "let the machine go while an order to hibernate may still be taken up", LIFE,
+     "(Phase::Running, Phase::Running) if facts.unsettled => &[],", ""),
+    (S1, "leave a sleeping machine asleep when something arrives", LIFE,
+     "(Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],", ""),
+    (S1, "guard it only once it was told to hibernate", LIFE, "&[Record, Guard, Hibernate]", "&[Record, Hibernate, Guard]"),
+    (S1, "forget it before its packets are let through", LIFE, "&[Attach, Release, Forget]", "&[Attach, Forget]"),
+    (S1, "let its packets through before its new tap is watched", LIFE, "&[Attach, Release, Forget]", "&[Release, Attach, Forget]"),
+    (S2, "wake it as soon as something arrives", LIFE,
+     "(Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],", "_ if facts.news => &[Wake],"),
 ]
 
 

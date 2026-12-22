@@ -2,13 +2,14 @@
 
 import json
 import os
-import subprocess
+import pathlib
 import time
 import unittest
 
 from lab import Capture, Lab, run, sudo, until
 
-MANUAL = os.environ.get("HOLDFAST_MANUAL", "/tmp/hf/target/debug/examples/manual")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+MANUAL = os.environ.get("HOLDFAST_MANUAL", str(ROOT / "target/debug/examples/manual"))
 
 
 def manual(*words, check=True):

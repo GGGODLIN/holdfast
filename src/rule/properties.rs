@@ -36,6 +36,15 @@ struct Truth {
     record: Connection,
 }
 
+/// How a connection comes to be known.
+#[derive(Clone, Copy, Debug)]
+enum Opening {
+    Peer,
+    Machine,
+    /// It was there before anyone watched.
+    Before,
+}
+
 fn part(of: u64, share: u8) -> u64 {
     of * u64::from(share) / 255
 }
@@ -45,7 +54,7 @@ fn wire(place: u64) -> u32 {
 }
 
 impl Truth {
-    fn new(machine: u64, peer: u64, stamps: bool, clock: u32) -> Self {
+    fn new(machine: u64, peer: u64, stamps: bool, clock: u32, opening: Opening, before: Connection) -> Self {
         let mut new = Self {
             machine,
             peer,
@@ -56,20 +65,26 @@ impl Truth {
             stamps,
             clock,
             machine_stamp: 0,
-            record: Connection::default(),
+            record: before,
         };
-        new.step(Step::PeerSends {
-            length: 1,
-            acknowledges: 255,
-        });
-        new.step(Step::MachineSends {
-            length: 1,
-            acknowledges: 255,
-        });
-        new.step(Step::PeerSends {
-            length: 0,
-            acknowledges: 255,
-        });
+        // An opening takes one place, and the first of the two acknowledges nothing: its number is no number.
+        let opens = |seq: u64, flags, ack| Segment { flags, ack, ..new.segment(seq - 1, 0, 0, 500) };
+        let (from_machine, from_peer) = (wire(machine), wire(peer));
+        match opening {
+            Opening::Peer => {
+                let (first, second) = (opens(peer, SYN, 0), opens(machine, SYN | ACK, from_peer));
+                new.record.peer_sent(&first);
+                new.record.machine_sent(&second);
+            }
+            Opening::Machine => {
+                let (first, second) = (opens(machine, SYN, 0), opens(peer, SYN | ACK, from_machine));
+                new.record.machine_sent(&first);
+                new.record.peer_sent(&second);
+            }
+            Opening::Before => {}
+        }
+        new.step(Step::MachineSends { length: 0, acknowledges: 255 });
+        new.step(Step::PeerSends { length: 0, acknowledges: 255 });
         new
     }
 
@@ -85,6 +100,7 @@ impl Truth {
             window,
             flags: ACK,
             stamped,
+            ..Segment::default()
         }
     }
 
@@ -97,45 +113,28 @@ impl Truth {
     fn step(&mut self, step: Step) {
         self.clock = self.clock.wrapping_add(7);
         match step {
-            Step::MachineSends {
-                length,
-                acknowledges,
-            } => {
-                self.machine_acknowledged +=
-                    part(self.peer - self.machine_acknowledged, acknowledges);
+            Step::MachineSends { length, acknowledges } => {
+                self.machine_acknowledged += part(self.peer - self.machine_acknowledged, acknowledges);
                 self.machine_says(self.machine, length.into());
                 self.machine += u64::from(length);
             }
             Step::MachineRepeats { back, acknowledges } => {
-                self.machine_acknowledged +=
-                    part(self.peer - self.machine_acknowledged, acknowledges);
+                self.machine_acknowledged += part(self.peer - self.machine_acknowledged, acknowledges);
                 let unheard = self.machine - self.peer_acknowledged;
                 let from = self.machine - part(unheard, back);
                 self.machine_says(from, (self.machine - from).min(1000));
             }
             Step::MachineProbes => self.machine_says(self.peer_acknowledged - 1, 0),
-            Step::PeerSends {
-                length,
-                acknowledges,
-            } => {
+            Step::PeerSends { length, acknowledges } => {
                 self.peer_acknowledged += part(self.machine - self.peer_acknowledged, acknowledges);
-                let segment = self.segment(
-                    self.peer,
-                    self.peer_acknowledged,
-                    length.into(),
-                    self.peer_window,
-                );
+                let segment = self.segment(self.peer, self.peer_acknowledged, length.into(), self.peer_window);
                 self.record.peer_sent(&segment);
                 self.peer += u64::from(length);
             }
             Step::PeerRepeats { back } => {
                 let from = self.peer - part(self.peer - self.machine_acknowledged, back);
-                let segment = self.segment(
-                    from,
-                    self.peer_acknowledged,
-                    (self.peer - from).min(1000),
-                    self.peer_window,
-                );
+                let segment =
+                    self.segment(from, self.peer_acknowledged, (self.peer - from).min(1000), self.peer_window);
                 self.record.peer_sent(&segment);
             }
             Step::MachineWindow(window) => {
@@ -162,8 +161,7 @@ impl Truth {
         let in_place = place(answer.seq, self.machine) == self.machine;
         let acknowledged = place(answer.ack, self.machine_acknowledged);
         let acknowledges = acknowledged >= self.machine_acknowledged && acknowledged <= self.peer;
-        let recent = !self.stamps
-            || (answer.stamped == 1 && answer.stamp.wrapping_sub(self.machine_stamp) < 1 << 31);
+        let recent = !self.stamps || (answer.stamped == 1 && answer.stamp.wrapping_sub(self.machine_stamp) < 1 << 31);
         in_place && acknowledges && recent && answer.flags == ACK && answer.length == 0
     }
 }
@@ -188,20 +186,27 @@ fn conversation() -> impl Strategy<Value = Truth> {
         1 => any::<u16>().prop_map(Step::MachineWindow),
         1 => any::<u16>().prop_map(Step::PeerWindow),
     ];
+    let opening = prop_oneof![
+        2 => Just((Opening::Peer, false)),
+        2 => Just((Opening::Machine, false)),
+        1 => Just((Opening::Before, false)),
+        // On the addresses and ports of an earlier one.
+        1 => Just((Opening::Peer, true)),
+        1 => Just((Opening::Machine, true)),
+    ];
     // Half of them start just before their numbers go round.
     let start = || prop_oneof![(1u64 << 32)..(1 << 33), (1u64 << 33) - 100_000..(1 << 33)];
-    (
-        start(),
-        start(),
-        any::<bool>(),
-        any::<u32>(),
-        prop::collection::vec(step, 0..24),
-    )
-        .prop_map(|(machine, peer, stamps, clock, steps)| {
-            let mut truth = Truth::new(machine, peer, stamps, clock);
+    (start(), start(), any::<bool>(), any::<u32>(), opening, prop::collection::vec(step, 0..24)).prop_map(
+        |(machine, peer, stamps, clock, (opening, again), steps)| {
+            let mut before = Connection::default();
+            if again {
+                before = Truth::new(peer ^ 0xc000_0000, machine ^ 0x9000_0000, true, 5, Opening::Before, before).record;
+            }
+            let mut truth = Truth::new(machine, peer, stamps, clock, opening, before);
             steps.into_iter().for_each(|step| truth.step(step));
             truth
-        })
+        },
+    )
 }
 
 fn arrival() -> impl Strategy<Value = Arrival> {
@@ -209,44 +214,23 @@ fn arrival() -> impl Strategy<Value = Arrival> {
     let length = prop_oneof![5 => Just(0u32), 3 => Just(1), 2 => 0u32..65_000];
     let from = prop_oneof![5 => Just(-1), 2 => Just(0), 2 => -3..3, 2 => -70_000..70_000];
     let flags = prop_oneof![6 => Just(ACK), 1 => Just(ACK | PSH), 2 => 0u8..64];
-    (
-        from,
-        length,
-        near(),
-        prop::option::weighted(0.2, any::<u16>()),
-        flags,
-    )
-        .prop_map(|(from, length, acknowledges, window, flags)| Arrival {
-            from,
-            length,
-            acknowledges,
-            window,
-            flags,
-        })
+    (from, length, near(), prop::option::weighted(0.2, any::<u16>()), flags)
+        .prop_map(|(from, length, acknowledges, window, flags)| Arrival { from, length, acknowledges, window, flags })
 }
 
 impl Arrival {
     fn segment(&self, truth: &Truth) -> Segment {
-        let from = truth
-            .machine_acknowledged
-            .wrapping_add_signed(self.from.into());
-        let acknowledges = truth
-            .peer_acknowledged
-            .wrapping_add_signed(self.acknowledges.into());
+        let from = truth.machine_acknowledged.wrapping_add_signed(self.from.into());
+        let acknowledges = truth.peer_acknowledged.wrapping_add_signed(self.acknowledges.into());
         let window = self.window.unwrap_or(truth.peer_window);
-        Segment {
-            flags: self.flags,
-            ..truth.segment(from, acknowledges, self.length.into(), window)
-        }
+        Segment { flags: self.flags, ..truth.segment(from, acknowledges, self.length.into(), window) }
     }
 
     /// Whether it tells the machine anything it does not know.
     fn is_news(&self, truth: &Truth) -> bool {
         let ends = i64::from(self.from) + i64::from(self.length);
         let marks = self.flags & !PSH != ACK;
-        let window = self
-            .window
-            .is_some_and(|window| window != truth.peer_window);
+        let window = self.window.is_some_and(|window| window != truth.peer_window);
         marks || window || ends > 0 || self.acknowledges > 0
     }
 }
@@ -281,7 +265,7 @@ proptest! {
     #[test]
     fn a_header_says_what_was_written(seq: u32, ack: u32, window: u16, flags in 0u8..64, stamps in prop::option::of(any::<(u32, u32)>()), data in 0u32..65_000) {
         let (stamp, echo) = stamps.unwrap_or_default();
-        let segment = Segment { seq, ack, length: data, stamp, echo, window, flags, stamped: stamps.is_some().into() };
+        let segment = Segment { seq, ack, length: data, stamp, echo, window, flags, stamped: stamps.is_some().into(), ..Segment::default() };
         let header = write([1, 2, 3, 4], &segment);
         prop_assert_eq!(read(&header, header.len() as u32 + data), Some((header.len() as u32, segment)));
     }
@@ -316,8 +300,5 @@ fn the_arrivals_tried_are_of_every_sort() {
             (false, false) => repeats += 1,
         }
     }
-    assert!(
-        news > 400 && probes > 200 && repeats > 20,
-        "{news} news, {probes} probes, {repeats} repeats"
-    );
+    assert!(news > 400 && probes > 200 && repeats > 20, "{news} news, {probes} probes, {repeats} repeats");
 }

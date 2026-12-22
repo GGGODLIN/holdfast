@@ -13,6 +13,9 @@ pub struct Segment {
     pub window: u16,
     pub flags: u8,
     pub stamped: u8,
+    /// One more than the shift of later windows that an opening segment asks for.
+    pub scale: u8,
+    pad: [u8; 3],
 }
 
 #[repr(C)]
@@ -29,6 +32,10 @@ pub struct Connection {
     pub machine_seen: u8,
     pub peer_seen: u8,
     pub stamped: u8,
+    pub owes: u8,
+    pub machine_closed: u8,
+    pub peer_closed: u8,
+    opener_scale: u8,
     pad: u8,
 }
 
@@ -48,11 +55,7 @@ pub enum Verdict {
 }
 
 unsafe extern "C" {
-    fn hf_test_judge(
-        guarded: c_int,
-        connection: *const Connection,
-        segment: *const Segment,
-    ) -> c_int;
+    fn hf_test_judge(guarded: c_int, connection: *const Connection, segment: *const Segment) -> c_int;
     fn hf_test_note_machine(connection: *mut Connection, segment: *const Segment);
     fn hf_test_note_peer(connection: *mut Connection, segment: *const Segment);
     fn hf_test_answer(connection: *const Connection, answer: *mut Segment);
