@@ -60,10 +60,22 @@ HF_INLINE __u32 hf_span(const struct hf_segment *segment)
 	return segment->length + !!(segment->flags & HF_SYN) + !!(segment->flags & HF_FIN);
 }
 
+/* Whether `one` comes after `other`: sequence numbers go round, so it is the shorter way that counts. */
+HF_INLINE int hf_after(__u32 one, __u32 other)
+{
+	return (__s32)(one - other) > 0;
+}
+
 HF_INLINE void hf_note_machine(struct hf_connection *connection, const struct hf_segment *segment)
 {
-	connection->machine_next = segment->seq + hf_span(segment);
-	connection->machine_ack = segment->ack;
+	__u32 next = segment->seq + hf_span(segment);
+	int first = !connection->machine_seen || segment->flags & HF_SYN;
+
+	/* What it sends again, or its own probe, starts before what it already sent. */
+	if (first || hf_after(next, connection->machine_next))
+		connection->machine_next = next;
+	if (first || hf_after(segment->ack, connection->machine_ack))
+		connection->machine_ack = segment->ack;
 	connection->machine_window = segment->window;
 	connection->machine_stamp = segment->stamp;
 	connection->machine_echo = segment->echo;
@@ -73,22 +85,35 @@ HF_INLINE void hf_note_machine(struct hf_connection *connection, const struct hf
 
 HF_INLINE void hf_note_peer(struct hf_connection *connection, const struct hf_segment *segment)
 {
-	connection->peer_next = segment->seq + hf_span(segment);
-	connection->peer_ack = segment->ack;
+	__u32 next = segment->seq + hf_span(segment);
+	int first = !connection->peer_seen || segment->flags & HF_SYN;
+
+	if (first || hf_after(next, connection->peer_next))
+		connection->peer_next = next;
+	if (first || hf_after(segment->ack, connection->peer_ack))
+		connection->peer_ack = segment->ack;
 	connection->peer_window = segment->window;
 	connection->peer_seen = 1;
 }
 
 /* `guarded` once the machine was told to hibernate and until it is seen running again; `connection` is null for
- * one nothing is known of. */
+ * one nothing is known of. Only what tells the machine nothing it has not already answered is kept from it: when
+ * in doubt, it is woken. */
 HF_INLINE enum hf_verdict hf_judge(int guarded, const struct hf_connection *connection,
 				   const struct hf_segment *segment)
 {
 	if (!guarded)
 		return HF_PASS;
-	if (connection && segment->length == 0 && segment->seq == connection->machine_ack - 1)
-		return HF_ANSWER;
-	return HF_HOLD;
+	if (!connection || !connection->machine_seen || !connection->peer_seen)
+		return HF_HOLD_WAKE;
+	if ((segment->flags & ~HF_PSH) != HF_ACK)
+		return HF_HOLD_WAKE;
+	if (hf_after(segment->ack, connection->peer_ack) || segment->window != connection->peer_window)
+		return HF_HOLD_WAKE;
+	if (hf_after(segment->seq + segment->length, connection->machine_ack))
+		return HF_HOLD_WAKE;
+	/* A receiver answers whatever starts before what it waits for, and that is how a probe is made. */
+	return segment->seq == connection->machine_ack ? HF_HOLD : HF_ANSWER;
 }
 
 /* The segment that answers a probe: what the machine itself would send, from what it last sent. */

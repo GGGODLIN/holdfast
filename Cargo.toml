@@ -13,3 +13,6 @@ aya = "0.16"
 [build-dependencies]
 anyhow = "1"
 cc = "1"
+
+[dev-dependencies]
+proptest = "1"
