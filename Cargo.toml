@@ -1,0 +1,15 @@
+[package]
+name = "holdfast"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+description = "Lets idle virtax machines hibernate without their TCP connections breaking"
+
+[dependencies]
+anyhow = "1"
+aya = "0.16"
+
+[build-dependencies]
+anyhow = "1"
+cc = "1"
