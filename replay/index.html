@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Holdfast: recorded replay</title>
+    <meta
+      name="description"
+      content="A recorded run on a virtax cluster: what becomes of a TCP connection while the machine at its end sleeps, with and without Holdfast."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke-width='2'%3E%3Cpath d='M0 3h16M4 3v7q0 2 2 2h4q2 0 2-2V3' stroke='%231b2620'/%3E%3Cpath d='M0 14h16' stroke='%231747a6' stroke-width='3'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="block">
+      <p class="block-name">Holdfast <span id="version"></span></p>
+      <p class="block-label">Recorded replay, not live</p>
+      <dl class="block-facts">
+        <div>
+          <dt class="unseen">Recorded</dt>
+          <dd id="recorded">date unknown</dd>
+        </div>
+        <div>
+          <dt class="unseen">Ran on</dt>
+          <dd id="environment">environment unknown</dd>
+        </div>
+        <div>
+          <dt class="unseen">Source</dt>
+          <dd><a href="recording.json">recording.json</a></dd>
+        </div>
+      </dl>
+    </header>
+
+    <main>
+      <section class="lead">
+        <div>
+          <h1 id="headline">Reading the recording</h1>
+          <p id="trouble" class="trouble" role="status">
+            If this stays, a part of the page did not load. Reload it. Opened from disk it needs a web server: run
+            <code>python3 -m http.server</code> where it lies.
+          </p>
+          <noscript><p>This page needs JavaScript to read the recording.</p></noscript>
+          <p class="about">
+            Holdfast puts idle virtax machines to sleep. While one sleeps, its host answers TCP keepalives for it, holds
+            anything new, and wakes it.
+          </p>
+        </div>
+        <table id="results" class="results" hidden>
+          <caption class="unseen">
+            What came of each run
+          </caption>
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col">without Holdfast</th>
+              <th scope="col">with Holdfast</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <div id="replay" hidden>
+        <section id="sheet" class="sheet" aria-label="Both runs on one clock">
+          <div class="clock">
+            <svg id="axis" class="axis" aria-hidden="true"></svg>
+            <input id="time" class="time" type="range" min="0" max="1" step="any" value="1" aria-label="Time" />
+            <div class="controls">
+              <button id="play" class="play" type="button">Play</button>
+              <fieldset class="speeds">
+                <legend class="unseen">Speed</legend>
+                <label><input type="radio" name="speed" value="0.5" /><span>½×</span></label>
+                <label><input type="radio" name="speed" value="1" /><span>1×</span></label>
+                <label><input type="radio" name="speed" value="2" checked /><span>2×</span></label>
+                <label><input type="radio" name="speed" value="4" /><span>4×</span></label>
+              </fieldset>
+              <p class="reading"><span id="reading" class="reading-time"></span> <span id="pace"></span></p>
+              <p class="keys">
+                <kbd>←</kbd> <kbd>→</kbd> go from event to event, <kbd>Home</kbd> <kbd>End</kbd> to either end,
+                <kbd>space</kbd> plays
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="wire" aria-labelledby="wire-title">
+          <h2 id="wire-title">The same exchange in tcpdump</h2>
+          <div id="wires" class="wires"></div>
+        </section>
+
+        <section class="notes" aria-labelledby="notes-title">
+          <h2 id="notes-title">How this is read from the recording</h2>
+          <ul>
+            <li>
+              “are you there?” is a TCP keepalive probe: a bare packet from the client when it has nothing to acknowledge.
+            </li>
+            <li>The host answered it if the reply went out to the client and never came in from the machine.</li>
+            <li>A packet is held if it came in from the client and was seen nowhere after that.</li>
+            <li>
+              A packet on a device that is neither’s tap has left the host. A reset is drawn from outside if it came back
+              for such a packet and not from the machine.
+            </li>
+            <li>
+              The cluster reports only “hibernated” and “running”. Falling asleep and waking begin with their first sign:
+              the order given by hand, or the first packet the host answered or held.
+            </li>
+            <li>Bare acknowledgements are listed, not drawn. Both runs are lined up where their machine is hibernated.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+
+    <template id="leg">
+      <article class="leg">
+        <header class="now">
+          <div class="now-name">
+            <h2></h2>
+            <p data-part="connection"></p>
+          </div>
+          <dl class="now-machine">
+            <dt data-part="where">machine</dt>
+            <dd data-part="machine"></dd>
+          </dl>
+          <dl class="now-talk">
+            <div>
+              <dt data-part="who">client</dt>
+              <dd data-part="client"></dd>
+            </div>
+            <div data-part="answer">
+              <dt data-part="by"></dt>
+              <dd data-part="reply"></dd>
+            </div>
+          </dl>
+          <div class="now-tally">
+            <p data-part="answered"></p>
+            <ol data-part="tally"></ol>
+          </div>
+        </header>
+        <svg class="strip" role="img"></svg>
+      </article>
+    </template>
+
+    <template id="wire">
+      <figure>
+        <figcaption>
+          <b data-part="name"></b>
+          <span data-part="when"></span>
+        </figcaption>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">at, s</th>
+              <th scope="col">device</th>
+              <th scope="col">way</th>
+              <th scope="col">from &gt; to</th>
+              <th scope="col">flags</th>
+              <th scope="col">bytes</th>
+            </tr>
+          </thead>
+          <tbody data-part="packets"></tbody>
+        </table>
+        <p data-part="verdict"></p>
+      </figure>
+    </template>
+  </body>
+</html>

@@ -1,0 +1,918 @@
+/* An engineer's squared pad and three pencils: graphite for what passes as usual, blue for what the host does in the
+ * machine's place, red for what is lost. */
+:root {
+  color-scheme: light;
+  --paper: #e2e9d3;
+  --sheet: #edf2e1;
+  --near: #fafbf5;
+  --line: #d2ddbf;
+  --heavy: #b2c69d;
+  --ink: #1b2620;
+  --soft: #4c5b4b;
+  --blue: #1747a6;
+  --red: #b3201a;
+
+  --lettering: 'DIN Alternate', Bahnschrift, 'Roboto Condensed', sans-serif-condensed, 'Liberation Sans Narrow',
+    'Arial Narrow', sans-serif;
+  --narrow: 'DIN Condensed', Bahnschrift, 'Roboto Condensed', sans-serif-condensed, 'Liberation Sans Narrow',
+    'Arial Narrow', sans-serif;
+  --text: 'Avenir Next', Bahnschrift, 'Segoe UI', 'Noto Sans', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', monospace;
+
+  --pad: clamp(12px, 2.6vw, 48px);
+  --gutter: 68px;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+dl,
+dd,
+ol,
+ul,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Laid out boxes would show in spite of it. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 clamp(14px, 0.35vw + 10.5px, 17px) / 1.45 var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--blue);
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* The title block of the sheet: it stays in view wherever one scrolls. */
+.block {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  background: var(--paper);
+  border-bottom: 2px solid var(--ink);
+  padding-inline: var(--pad);
+}
+
+.block-name,
+.block-label,
+.block-facts > div {
+  display: flex;
+  align-items: center;
+  padding: 7px 16px;
+}
+
+.block-name {
+  gap: 0.4em;
+  font: 700 1.3em/1 var(--lettering);
+  padding-left: 0;
+}
+
+.block-name span {
+  color: var(--soft);
+}
+
+.block-label {
+  background: var(--ink);
+  color: var(--near);
+  font: 700 1.06em/1 var(--lettering);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.block-facts {
+  flex: 1;
+  display: flex;
+}
+
+.block-facts > div {
+  border-right: 1px solid var(--ink);
+}
+
+.block-facts > :last-child {
+  border: 0;
+  margin-left: auto;
+  padding-right: 0;
+}
+
+.block-facts dd {
+  font: 500 0.82em/1.3 var(--mono);
+}
+
+main {
+  padding: clamp(12px, 1.1vw, 24px) var(--pad) 40px;
+}
+
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px clamp(24px, 5vw, 96px);
+  align-items: end;
+}
+
+h1 {
+  font: 700 clamp(22px, 1.95vw, 37px) / 1.14 var(--lettering);
+  max-width: 34em;
+  text-wrap: balance;
+}
+
+.about {
+  margin-top: 0.6em;
+  max-width: 66ch;
+  color: var(--soft);
+}
+
+.trouble {
+  margin-top: 0.6em;
+  max-width: 66ch;
+  animation: appear 0s 2s both;
+}
+
+.trouble[data-refused] {
+  color: var(--red);
+  font-weight: 600;
+  animation: none;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+.results {
+  border-collapse: collapse;
+  font: 700 clamp(17px, 1.35vw, 26px) / 1.1 var(--lettering);
+}
+
+.results th,
+.results td {
+  padding: 0.17em 0 0.13em;
+  text-align: right;
+  border-top: 1px solid var(--heavy);
+}
+
+.results thead :is(th, td) {
+  border: 0;
+  padding-top: 0;
+}
+
+.results th {
+  color: var(--soft);
+  font-size: 0.78em;
+}
+
+.results tbody th {
+  text-align: left;
+}
+
+.results :is(th, td) + :is(th, td) {
+  padding-left: 1.9em;
+}
+
+.results td:nth-child(3) {
+  color: var(--blue);
+}
+
+.results .bad:nth-child(n) {
+  color: var(--red);
+}
+
+/* The runs. */
+.sheet {
+  margin-top: clamp(6px, 0.7vw, 18px);
+}
+
+.leg + .leg {
+  margin-top: clamp(4px, 0.5vw, 12px);
+}
+
+.now {
+  display: grid;
+  grid-template-columns: 12.5em 12em minmax(0, 1fr) auto;
+  gap: 0 1.6em;
+  align-items: end;
+  margin-left: var(--gutter);
+  padding-block: 4px 5px;
+}
+
+.now h2,
+.now dd {
+  font: 700 clamp(17px, 1.3vw, 25px) / 1.15 var(--lettering);
+}
+
+.now h2 {
+  white-space: nowrap;
+}
+
+.now dt,
+.now p {
+  color: var(--soft);
+  font-size: 0.92em;
+  line-height: 1.3;
+}
+
+/* With nothing to say yet, the lines are there all the same. */
+.now dd {
+  min-height: 1.15em;
+}
+
+.now-talk > div {
+  display: grid;
+  grid-template-columns: 4.4em 1fr;
+  align-items: baseline;
+}
+
+.now-talk dd {
+  grid-column: 2;
+}
+
+.now [data-state='lost'],
+.now [data-tone='outside'] :is(dt, dd),
+.now [data-tone='none'] dd {
+  color: var(--red);
+}
+
+.now [data-tone='host'] :is(dt, dd) {
+  color: var(--blue);
+}
+
+.now-tally {
+  text-align: right;
+}
+
+.now-tally ol {
+  display: flex;
+  gap: 3px;
+  list-style: none;
+  margin-top: 3px;
+}
+
+.now-tally li {
+  width: 1.5em;
+  font: 700 0.95em/1.5 var(--lettering);
+  text-align: center;
+  border: 1px solid var(--heavy);
+  color: var(--soft);
+}
+
+.now-tally [data-status='asked'] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.now-tally [data-status='answered'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--near);
+}
+
+.now-tally [data-status='failed'] {
+  border-color: var(--red);
+  color: var(--red);
+  background: linear-gradient(to top right, transparent 47%, var(--red) 47% 53%, transparent 53%);
+}
+
+.strip,
+.axis {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  font-family: var(--narrow);
+  font-weight: 700;
+  font-stretch: 75%;
+}
+
+.strip {
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.grid path {
+  stroke: var(--line);
+  fill: none;
+}
+
+.grid .heavy {
+  stroke: var(--heavy);
+}
+
+.grid .break {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.sheet-wide {
+  fill: var(--sheet);
+}
+
+.sheet-close {
+  fill: var(--near);
+}
+
+.word {
+  fill: var(--ink);
+}
+
+.word.soft {
+  fill: var(--soft);
+}
+
+.word.host {
+  fill: var(--blue);
+}
+
+.word.lost {
+  fill: var(--red);
+}
+
+.word.on-dark {
+  fill: var(--near);
+}
+
+.to-come {
+  opacity: 0.3;
+}
+
+.connection {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.outside {
+  stroke: var(--soft);
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+}
+
+.band {
+  fill: none;
+  stroke: var(--soft);
+}
+
+.guard {
+  fill: var(--blue);
+}
+
+.bar {
+  stroke: var(--ink);
+}
+
+.bar[data-state='awake'] {
+  fill: var(--ink);
+}
+
+.bar[data-state='asleep'] {
+  fill: var(--sheet);
+  stroke-dasharray: 4 3;
+}
+
+.bar[data-state='falling asleep'],
+.bar[data-state='waking'] {
+  fill: var(--turning);
+}
+
+.hatch {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.act path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.act.host path,
+.act.lost path {
+  stroke-width: 2;
+}
+
+.act.host path,
+.packet .host {
+  stroke: var(--blue);
+}
+
+.act.lost path,
+.packet .lost {
+  stroke: var(--red);
+}
+
+.act .wakes {
+  stroke-dasharray: 3 2;
+}
+
+.took {
+  fill: none;
+  stroke: var(--ink);
+}
+
+.playhead {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+/* What is on its way now, at the same pace on every way. */
+.packet path {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 14 9999;
+}
+
+.packet path:not(.host, .lost) {
+  stroke: var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .packet path {
+    animation: travel calc(var(--length) * 3.6ms) linear both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .packet {
+    display: none;
+  }
+}
+
+@keyframes travel {
+  to {
+    stroke-dashoffset: calc(var(--length) * -1px - 20px);
+  }
+}
+
+/* The clock both runs share. */
+.clock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 2px 10px;
+  background: var(--paper);
+}
+
+.axis path,
+.square {
+  stroke: var(--soft);
+  fill: none;
+}
+
+.time {
+  --thumb: 22px;
+  display: block;
+  appearance: none;
+  width: calc(100% - var(--gutter) + var(--thumb));
+  height: 28px;
+  margin: 0 0 2px calc(var(--gutter) - var(--thumb) / 2);
+  background: linear-gradient(var(--ink) 0 0) calc(var(--thumb) / 2) 50% / calc((100% - var(--thumb)) * var(--past, 1)) 5px
+      no-repeat,
+    linear-gradient(var(--heavy) 0 0) 50% 50% / calc(100% - var(--thumb)) 5px no-repeat;
+  cursor: ew-resize;
+}
+
+.time::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: 26px;
+  background: var(--ink);
+  border: 3px solid var(--paper);
+  border-radius: 5px;
+}
+
+.time::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: 26px;
+  background: var(--ink);
+  border: 3px solid var(--paper);
+  border-radius: 5px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  margin-left: var(--gutter);
+}
+
+.play {
+  min-width: 5.4em;
+  min-height: 40px;
+  padding: 0 1em;
+  border: 0;
+  border-radius: 2px;
+  background: var(--ink);
+  color: var(--near);
+  font: 700 1.15em/1 var(--lettering);
+  cursor: pointer;
+}
+
+.play:hover {
+  background: var(--blue);
+}
+
+.speeds {
+  display: flex;
+  font: 700 1.05em/1 var(--lettering);
+}
+
+.speeds label {
+  position: relative;
+  cursor: pointer;
+}
+
+.speeds input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.speeds span {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  height: 40px;
+  border: 1px solid var(--ink);
+  margin-left: -1px;
+}
+
+.speeds label:hover span {
+  color: var(--blue);
+}
+
+.speeds :checked + span {
+  background: var(--ink);
+  color: var(--near);
+}
+
+.speeds :focus-visible + span {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.reading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+  color: var(--soft);
+}
+
+.reading-time {
+  min-width: 4.6em;
+  color: var(--ink);
+  font: 700 1.6em/1 var(--lettering);
+  font-variant-numeric: tabular-nums;
+}
+
+.keys {
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 0.92em;
+}
+
+kbd {
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--soft);
+  border-radius: 3px;
+  font: 500 0.92em/1.3 var(--mono);
+}
+
+.wire,
+.notes {
+  margin-top: 26px;
+  margin-left: var(--gutter);
+}
+
+.wire h2,
+.notes h2 {
+  font: 700 1.3em/1.2 var(--lettering);
+}
+
+.wires {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 44px;
+  margin-top: 10px;
+}
+
+/* Room for the longest exchange, so that nothing below moves while it plays. */
+.wires figure {
+  min-height: calc((var(--rows) + 1) * 1.5em + 5em);
+}
+
+.wires figcaption {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.wires figcaption b {
+  font: 700 1.1em/1.4 var(--lettering);
+}
+
+.wires table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 0.86em/1.7 var(--mono);
+}
+
+.wires :is(th, td) {
+  padding: 0 1em 0 0;
+  text-align: left;
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--heavy);
+}
+
+.wires :is(th, td):last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.wires th,
+.wires i {
+  color: var(--soft);
+  font-style: normal;
+}
+
+.wires figure > p {
+  margin-top: 8px;
+}
+
+.notes ul {
+  columns: 2;
+  column-gap: 44px;
+  margin-top: 8px;
+  padding-left: 1.1em;
+}
+
+.notes li {
+  break-inside: avoid;
+  margin-bottom: 0.5em;
+  max-width: 68ch;
+}
+
+@media (max-width: 1239px) {
+  .block {
+    flex-wrap: wrap;
+  }
+
+  .block-facts {
+    flex-basis: 100%;
+    border-top: 1px solid var(--ink);
+  }
+
+  .block-facts > :first-child {
+    padding-left: 0;
+  }
+
+  .notes ul,
+  .wires {
+    columns: 1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 899px) {
+  :root {
+    --gutter: 50px;
+  }
+
+  .lead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .now {
+    grid-template: 'name tally' auto 'machine talk' auto 'connection talk' auto / auto minmax(0, 1fr);
+    gap: 0 14px;
+    align-items: baseline;
+    margin-left: 0;
+  }
+
+  .now-name {
+    display: contents;
+  }
+
+  .now-name h2 {
+    grid-area: name;
+  }
+
+  .now-name p {
+    grid-area: connection;
+    min-width: 8.6em;
+  }
+
+  .now-machine {
+    grid-area: machine;
+  }
+
+  .now-machine dt,
+  .now-tally p {
+    display: none;
+  }
+
+  .now-talk {
+    grid-area: talk;
+  }
+
+  .now-tally {
+    grid-area: tally;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .wire,
+  .notes,
+  .controls {
+    margin-left: 0;
+  }
+
+  .keys {
+    display: none;
+  }
+}
+
+@media (max-width: 599px) {
+  .block {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    padding-block: 0 5px;
+  }
+
+  .block-name {
+    padding: 8px 10px 8px 0;
+  }
+
+  .block-label {
+    justify-content: center;
+    padding: 9px 8px 8px;
+    margin-right: calc(-1 * var(--pad));
+    text-align: center;
+    white-space: normal;
+  }
+
+  .block-facts {
+    display: block;
+    grid-column: 1 / -1;
+    padding-top: 4px;
+    border: 0;
+  }
+
+  .block-facts > div,
+  .block-facts dd {
+    display: inline;
+    padding: 0;
+    border: 0;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .block-facts > div:not(:last-child)::after {
+    content: ' / ';
+  }
+
+  h1 {
+    font-size: 20px;
+  }
+
+  .results {
+    width: 100%;
+    font-size: 17px;
+  }
+
+  .results :is(th, td) + :is(th, td) {
+    padding-left: 0.6em;
+  }
+
+  .now-tally ol {
+    gap: 2px;
+    margin: 0;
+  }
+
+  .now-tally li {
+    width: 16px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  /* The longest line of the talk just fits, so that no line breaks and moves what is below while it plays. */
+  .now {
+    grid-template-columns: 6.9em minmax(0, 1fr);
+    gap: 0 10px;
+    font-size: min(17px, 4.1vw);
+  }
+
+  .now h2,
+  .now dd {
+    font-size: 1em;
+  }
+
+  .now dt,
+  .now-name p {
+    min-width: 0;
+    font-size: 0.82em;
+  }
+
+  .now-talk > div {
+    grid-template-columns: 3.4em 1fr;
+  }
+
+  .clock {
+    margin-inline: calc(-1 * var(--pad));
+    padding-inline: var(--pad);
+    border-top: 1px solid var(--ink);
+  }
+
+  .controls {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .reading {
+    order: -1;
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+
+  .reading-time {
+    font-size: 1.4em;
+  }
+
+  .play,
+  .speeds span {
+    height: 44px;
+  }
+
+  .play {
+    flex: 1;
+  }
+
+  .wires table {
+    font-size: min(10.5px, 2.62vw);
+    line-height: 1.5;
+  }
+
+  .wires i {
+    display: block;
+  }
+
+  .wires :is(th, td) {
+    padding-right: 0.4em;
+    vertical-align: top;
+  }
+
+  .wires figure {
+    min-height: 0;
+  }
+}
+
+/* Too low to give the clock a part of it. */
+@media (max-height: 560px) {
+  .clock {
+    position: static;
+  }
+}
