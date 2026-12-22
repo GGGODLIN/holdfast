@@ -32,6 +32,8 @@ pub const LET_GO: Duration = Duration::from_secs(30);
 const API: [&str; 2] = ["VIRTAX_API", "VIRTAX_API_KEY"];
 /// The first kernel in which programs can stand in line on a device, before virtax's own.
 const KERNEL: (u32, u32) = (6, 6);
+/// The first that knows `RestartMode`.
+const SYSTEMD: u32 = 254;
 
 /// Checks that Holdfast can work here, then starts it now and with every start of the host.
 ///
@@ -143,6 +145,10 @@ async fn missing() -> Vec<String> {
     } else if systemctl(&["is-active", "--quiet", "virtax-worker"]).is_err() {
         missing.push("virtax-worker does not run here: run this on the cluster's worker".to_owned());
     }
+    let said = Command::new("systemctl").arg("--version").output().map(|said| said.stdout).unwrap_or_default();
+    if systemd(&String::from_utf8_lossy(&said)).is_none_or(|version| version < SYSTEMD) {
+        missing.push(format!("systemd is older than {SYSTEMD}: update it"));
+    }
     match fs::read_to_string("/proc/sys/kernel/osrelease").ok().as_deref().and_then(version) {
         Some(version) if version >= KERNEL => {}
         _ => missing.push(format!("the kernel is older than {}.{}: update it", KERNEL.0, KERNEL.1)),
@@ -171,6 +177,11 @@ async fn workers() -> Result<usize> {
 fn version(release: &str) -> Option<(u32, u32)> {
     let mut parts = release.split(['.', '-']);
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// The version in what `systemctl --version` says.
+fn systemd(said: &str) -> Option<u32> {
+    said.strip_prefix("systemd ")?.split(|end: char| !end.is_ascii_digit()).next()?.parse().ok()
 }
 
 fn unit(idle: Duration) -> String {
@@ -246,5 +257,12 @@ mod tests {
         assert_eq!(version("7.0-rc1"), Some((7, 0)));
         assert_eq!(version("odd"), None);
         assert!(version("6.5.1") < Some(KERNEL) && version("6.17.0") > Some(KERNEL));
+    }
+
+    #[test]
+    fn it_reads_the_version_of_systemd() {
+        assert_eq!(systemd("systemd 257 (257.9-0ubuntu2.1)\n+PAM +AUDIT"), Some(257));
+        assert_eq!(systemd("systemd 253-rc3\n"), Some(253));
+        assert_eq!(systemd(""), None);
     }
 }

@@ -23,8 +23,9 @@
 
 #define HF_OPTION_END 0
 #define HF_OPTION_NOTHING 1
+#define HF_OPTION_LARGEST 2 /* how much a segment may carry */
 #define HF_OPTION_SCALE 3
-#define HF_OPTION_OUT_OF_ORDER 5 /* a selective acknowledgement */
+#define HF_OPTION_MAY_REPORT 4 /* that it takes selective acknowledgements */
 #define HF_OPTION_STAMP 8
 
 /* What a packet's TCP header says, in the host's byte order. */
@@ -237,8 +238,11 @@ HF_INLINE __u32 hf_read(const __u8 *header, __u32 total, struct hf_segment *segm
 			continue;
 		}
 		size = at + 1 < length && at < HF_TCP_MAX - 1 ? header[at + 1] : 0;
-		if (size < 2 || at + size > length || kind == HF_OPTION_OUT_OF_ORDER ||
-		    (kind == HF_OPTION_STAMP && size != 10) || (kind == HF_OPTION_SCALE && size != 3)) {
+		/* What one it does not know may bring, only the machine can say. */
+		if (size < 2 || at + size > length || (kind == HF_OPTION_STAMP && size != 10) ||
+		    (kind == HF_OPTION_SCALE && size != 3) ||
+		    (kind != HF_OPTION_STAMP && kind != HF_OPTION_SCALE && kind != HF_OPTION_LARGEST &&
+		     kind != HF_OPTION_MAY_REPORT)) {
 			segment->flags |= HF_ODD;
 			break;
 		}

@@ -152,6 +152,11 @@ impl Node {
             if let Some(one) = kept.get(&id) {
                 one.managed.store(managed, Ordering::Relaxed);
             } else if managed || ours {
+                if ours && !recorded.contains(&id) {
+                    eprintln!(
+                        "{id} is not in the record, but its packets are kept: taken for one that was put to sleep"
+                    );
+                }
                 let managed = Arc::new(AtomicBool::new(managed));
                 match self.machine(machine, Rest::After(after), Arc::clone(&managed)) {
                     Ok(mut machine) => {
@@ -186,14 +191,12 @@ impl Node {
                 (fewest, since) = (left.len(), Instant::now());
             }
             if since.elapsed() > patience {
-                asked.context("the control API does not answer")?;
                 let states = self.report.states();
                 let why =
                     |id: &String| states.get(id).map_or_else(|| "not woken yet".into(), |state| state.why.clone());
-                bail!(
-                    "still asleep: {}",
-                    left.iter().map(|id| format!("{id} ({})", why(id))).collect::<Vec<_>>().join(", ")
-                );
+                let left = left.iter().map(|id| format!("{id} ({})", why(id))).collect::<Vec<_>>().join(", ");
+                asked.with_context(|| format!("the control API does not answer; not known to be awake: {left}"))?;
+                bail!("still asleep: {left}");
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
@@ -449,10 +452,13 @@ impl Kept {
             (Phase::Running, Phase::Running) if facts.ours && self.stage == Stage::Waking => return,
             (Phase::Running, Phase::Running) if facts.ours => (Stage::FallingAsleep, "told to hibernate".into()),
             (Phase::Running, Phase::Hibernated) => (Stage::FallingAsleep, "being put away".into()),
-            (Phase::Hibernated, Phase::Hibernated) if !facts.news => (Stage::Asleep, "nothing to do".into()),
+            (Phase::Hibernated, Phase::Hibernated) if !facts.news && facts.managed => {
+                (Stage::Asleep, "nothing to do".into())
+            }
             // A wake that failed says why itself.
             (Phase::Hibernated, _) if self.stage == Stage::Waking => return,
-            (Phase::Hibernated, _) => (Stage::Waking, "something arrived for it".into()),
+            (Phase::Hibernated, _) if facts.news => (Stage::Waking, "something arrived for it".into()),
+            (Phase::Hibernated, _) => (Stage::Waking, "it is to be awake".into()),
             _ => (Stage::Awake, awake.map_or_else(|| "idle".into(), ToString::to_string)),
         };
         self.tell(stage, why, false);
@@ -480,12 +486,11 @@ impl World for Kept {
                     guarded: true,
                     news: false,
                     idle: false,
+                    managed: true,
                 };
             }
         };
         let ours = recorded || guarded;
-        // Without its label it is to be awake.
-        let news = news || (rests && (!managed || self.node.leaving.load(Ordering::Relaxed)));
         let unsettled = self.told.is_some_and(|told| told.elapsed().unwrap_or_default() < ORDER_IS_SETTLED);
         let runs = cluster == Cluster::At { phase: Phase::Running, wanted: Phase::Running };
         if rests || (runs && !ours) {
@@ -503,8 +508,9 @@ impl World for Kept {
             }
         };
         // Asked again: its label may have gone while it was looked at.
-        let may_sleep = || runs && self.managed.load(Ordering::Relaxed) && !self.node.leaving.load(Ordering::Relaxed);
-        let facts = Facts { cluster, ours, unsettled, guarded, news, idle: awake.is_none() && may_sleep() };
+        let may_sleep = managed && self.managed.load(Ordering::Relaxed) && !self.node.leaving.load(Ordering::Relaxed);
+        let idle = runs && awake.is_none();
+        let facts = Facts { cluster, ours, unsettled, guarded, news, idle, managed: may_sleep };
         self.show(&facts, awake.as_ref());
         self.done = cluster == Cluster::Gone && !ours && !guarded
             || !managed && !ours && !guarded && cluster != Cluster::Unreachable;

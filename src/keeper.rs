@@ -71,6 +71,7 @@ mod tests {
                 guarded: self.ours,
                 news: true,
                 idle: false,
+                managed: true,
             }
         }
 

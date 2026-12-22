@@ -261,6 +261,7 @@ fn a_header_that_cannot_be_one_is_not_read() {
         ("a length past the end", "0101010c"),
         ("a timestamp cut short", "01010802"),
         ("a report of what came out of order", "0101050a"),
+        ("an option it does not know, twelve bytes long", "1e0c0000"),
     ] {
         let mut odd = real.clone();
         odd[20..24].copy_from_slice(&bytes(options));

@@ -89,6 +89,15 @@ class Leave(unittest.TestCase):
             self.assertTrue(exists("/sys/fs/bpf/holdfast"))
         finally:
             sudo("systemctl", "start", "virtax-worker")
+        # Nor does it leave when it cannot even ask; it says who is concerned.
+        sudo("systemctl", "stop", "virtax-control")
+        try:
+            said = holdfast("remove", check=False)
+            self.assertNotEqual(said.returncode, 0)
+            self.assertIn(self.server.id, said.stderr)
+        finally:
+            sudo("systemctl", "start", "virtax-control")
+        until(lambda: run("vx", "machine", "list", check=False).returncode == 0, 30)
         # The test's own client is reached through that worker and is gone with it.
         holdfast("remove")
         self.assertEqual(self.server.phase(), "running")
@@ -119,6 +128,8 @@ class Leave(unittest.TestCase):
         sudo("sh", "-c", "rm -f /var/lib/holdfast/*")
         self.kill()
         self.connection.ask(40)
+        said = sudo("journalctl", "-u", "holdfast", "-n", "60", "--no-pager", "-o", "cat").stdout
+        self.assertIn(f"{self.server.id} is not in the record", said)
         self.assertEqual(self.connection.ended(), [])
 
 

@@ -54,7 +54,7 @@ class Wake(unittest.TestCase):
     def tap(self):
         try:
             return open(f"/sys/class/net/{self.server.tap()}/ifindex").read()
-        except FileNotFoundError:
+        except OSError:  # gone, or going while it is read
             return None
 
     def rest(self):
@@ -82,7 +82,7 @@ class Wake(unittest.TestCase):
               f"half within {waits[len(waits) // 2]:.2f} s")
 
     def test_t4_a_request_while_it_falls_asleep_is_answered(self):
-        half_done, asked = 0, []
+        late, asked = [], []
         for number in range(RACES):
             # Every other one is work the machine has just taken up when it is told to sleep.
             offset, work = (random.uniform(-1, 1), 0) if number % 2 else (random.uniform(-0.3, -0.05), 0.4)
@@ -101,8 +101,8 @@ class Wake(unittest.TestCase):
             answer = self.client.wait("reply", 30, id=sent["id"])
             self.assertEqual(answer["echo"], sent["id"] * 2)
             asked.append(sent["id"])
-            # It had the request before it was told to sleep, and answered only once it had slept and woken.
-            half_done += sent["at"] < told and answer["at"] > sent["at"] + work + 0.25
+            if sent["at"] < told and answer["at"] > sent["at"] + work + 0.25:
+                late.append((sent["at"], told))
             # The cluster takes its tap away when it sleeps and gives it a new one when it wakes.
             until(lambda: self.tap() != tap, 20)
             # Answered before it slept, it sleeps on: the next round is to find it awake.
@@ -110,6 +110,10 @@ class Wake(unittest.TestCase):
             until(lambda: self.server.phase() == "running", 20)
         self.unharmed()
         self.assertEqual(len({h["id"] for h in self.client.find("reply")} & set(asked)), RACES)
+        # Those the machine acknowledged before it was told to sleep, and answered only once it had slept and woken.
+        acks = self.capture.lines(f"src host {self.server.address} and tcp[tcpflags] = tcp-ack")
+        acks = [float(line.split()[0]) for line in acks]
+        half_done = sum(any(began < at < told for at in acks) for began, told in late)
         print(f"{RACES} of {RACES} answered; {half_done} had been taken by the machine before it slept")
 
     def test_many_requests_at_once_wake_it_once(self):

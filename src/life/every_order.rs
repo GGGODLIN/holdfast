@@ -2,8 +2,8 @@
 //!
 //! The cluster, the machine, the network and a daemon that may die between any two acts are modelled here; what the
 //! daemon does comes from [`decide`] alone. All states that can be reached are visited, with at most two requests,
-//! two crashes, two failures of the control API, two times that the machine falls idle, and a user who hibernates it
-//! once and may wake it at any time. What is found holds within those numbers and under what the model says of virtax:
+//! two crashes, two failures of the control API, two times that the machine falls idle, a user who hibernates it once
+//! and may wake it at any time, and one moment from which it is to be awake: its label goes, or Holdfast does. What is found holds within those numbers and under what the model says of virtax:
 //!
 //! - an order to hibernate is taken up within its deadline or never (`InFlight`);
 //! - wake is refused unless the machine rests hibernated (seen on 0.1.17);
@@ -71,6 +71,7 @@ struct World {
     held: bool,
     owes: bool,
     idle: bool,
+    managed: bool,
     mind: Option<Mind>,
     /// Its user hibernated it, and that is none of our business.
     by_user: bool,
@@ -94,6 +95,7 @@ enum Event {
     FallIdle,
     UserHibernates,
     UserWakes,
+    LetGo,
     Look,
     Act,
     ActFails,
@@ -113,6 +115,7 @@ impl World {
             held: false,
             owes: false,
             idle: false,
+            managed: true,
             mind: Some(Mind { todo: Vec::new(), answered: true, saw_rest: false }),
             by_user: false,
             user_did: false,
@@ -150,6 +153,7 @@ impl World {
             guarded: self.guarded,
             news: self.held || (self.owes && !self.runs()),
             idle: self.idle && !self.owes,
+            managed: self.managed,
         }
     }
 
@@ -188,6 +192,9 @@ impl World {
         }
         if self.place == Place::Hibernated {
             events.push(Event::UserWakes);
+        }
+        if self.managed {
+            events.push(Event::LetGo);
         }
         match &self.mind {
             None => events.push(Event::Start),
@@ -250,6 +257,7 @@ impl World {
             Event::Rise => (next.place, next.by_user) = (Place::Running, false),
             Event::UserHibernates => (next.place, next.by_user, next.user_did) = (Place::Falling, true, true),
             Event::UserWakes => next.place = Place::Rising,
+            Event::LetGo => next.managed = false,
             Event::CallOffWake => {
                 next.place = Place::Hibernated;
                 next.failures += 1;
@@ -339,6 +347,7 @@ impl World {
                             | Event::HibernateLost
                             | Event::UserHibernates
                             | Event::UserWakes
+                            | Event::LetGo
                     ) && !matches!(event, Event::Send(at) if world.requests[*at] == Request::Unsent)
                 })
                 .collect();
@@ -451,6 +460,29 @@ fn an_idle_machine_does_come_to_rest() {
     assert!(rested);
 }
 
+/// S3: once Holdfast is to go, every machine it put to sleep wakes; and when nothing is recorded or guarded any more,
+/// which is when it is taken away, none sleeps on its account.
+#[test]
+fn nothing_sleeps_on_once_it_is_to_go() {
+    let mut gone_to_sleep = 0;
+    let found = search(|world| {
+        if world.managed || world.by_user {
+            return None;
+        }
+        gone_to_sleep += usize::from(world.place == Place::Hibernated);
+        if world.place != Place::Running && !world.ours && !world.guarded {
+            return Some("it is taken away while the machine sleeps".into());
+        }
+        match world.settle(true) {
+            Ok(end) if end.place == Place::Running && !end.ours && !end.guarded => None,
+            Ok(end) => Some(format!("it is never let go: it ends in {end:?}")),
+            Err(why) => Some(why),
+        }
+    });
+    found.verdict().unwrap_or_else(|why| panic!("{why}"));
+    assert!(gone_to_sleep > 0, "nothing slept when it was to go: this would hold of a daemon that does nothing");
+}
+
 /// Whoever stops a machine that rests has it stopped; until then it has no tap, and what comes for it would leave the
 /// host.
 #[test]
@@ -462,6 +494,7 @@ fn it_is_not_let_go_while_it_still_rests() {
         guarded: true,
         news: false,
         idle: false,
+        managed: true,
     };
     assert_eq!(decide(&facts(Phase::Hibernated, Phase::Other)), []);
     assert_eq!(decide(&Facts { guarded: false, ..facts(Phase::Hibernated, Phase::Other) }), [Act::Guard]);

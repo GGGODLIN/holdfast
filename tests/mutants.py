@@ -18,6 +18,7 @@ P3 = "a_probe_is_always_answered_and_the_answer_taken"
 LIFE = "src/life.rs"
 S1 = "every_request_is_answered_in_the_end"
 S2 = "no_wake_is_sent_before_the_machine_rests"
+S3 = "nothing_sleeps_on_once_it_is_to_go"
 
 MUTANTS = [
     (P1, "acknowledge all the peer sent", RULE,
@@ -37,12 +38,14 @@ MUTANTS = [
     (S1, "let the machine go while an order to hibernate may still be taken up", LIFE,
      "(Phase::Running, Phase::Running) if facts.unsettled => &[],", ""),
     (S1, "leave a sleeping machine asleep when something arrives", LIFE,
-     "(Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],", ""),
+     "if facts.news || !facts.managed => &[Wake],", "if !facts.managed => &[Wake],"),
+    (S3, "leave a machine asleep that is to be let go", LIFE,
+     "if facts.news || !facts.managed => &[Wake],", "if facts.news => &[Wake],"),
     (S1, "guard it only once it was told to hibernate", LIFE, "&[Record, Guard, Hibernate]", "&[Record, Hibernate, Guard]"),
     (S1, "forget it before its packets are let through", LIFE, "&[Attach, Release, Forget]", "&[Attach, Forget]"),
     (S1, "let its packets through before its new tap is watched", LIFE, "&[Attach, Release, Forget]", "&[Release, Attach, Forget]"),
     (S2, "wake it as soon as something arrives", LIFE,
-     "(Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],", "_ if facts.news => &[Wake],"),
+     "(Phase::Hibernated, Phase::Hibernated) if facts.news || !facts.managed => &[Wake],", "_ if facts.news => &[Wake],"),
     ("it_is_not_let_go_while_it_still_rests", "let a resting machine go as soon as someone stops it", LIFE,
      "(Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) => &[],",
      "(Phase::Hibernated, Phase::Running) | (Phase::Running, Phase::Hibernated) => &[],"),

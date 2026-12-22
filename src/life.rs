@@ -34,8 +34,10 @@ pub struct Facts {
     pub guarded: bool,
     /// Something arrived for it that it has to deal with itself.
     pub news: bool,
-    /// It is idle, and may sleep.
+    /// It has nothing to do.
     pub idle: bool,
+    /// It may sleep: it carries its label, and Holdfast is not being removed.
+    pub managed: bool,
 }
 
 /// To be done in the order given, stopping at the first that fails.
@@ -69,13 +71,13 @@ pub fn decide(facts: &Facts) -> &'static [Act] {
         // It runs: it was woken, or never went.
         (Phase::Running, Phase::Running) if facts.unsettled => &[],
         (Phase::Running, Phase::Running) if facts.ours || facts.guarded => &[Attach, Release, Forget],
-        (Phase::Running, Phase::Running) if facts.idle => &[Record, Guard, Hibernate],
+        (Phase::Running, Phase::Running) if facts.idle && facts.managed => &[Record, Guard, Hibernate],
         (Phase::Running, Phase::Running) => &[],
         // A user's own doing.
         _ if !facts.ours => &[],
         // It rests with nobody on guard, as after a restart of the host: what arrived meanwhile is not known.
         (Phase::Hibernated, Phase::Hibernated) if !facts.guarded => &[GuardLate, Wake],
-        (Phase::Hibernated, Phase::Hibernated) if facts.news => &[Wake],
+        (Phase::Hibernated, Phase::Hibernated) if facts.news || !facts.managed => &[Wake],
         (Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) if !facts.guarded => &[Guard],
         // On its way. A wake now would be refused; what arrived is kept until it is there.
         (Phase::Hibernated, _) | (Phase::Running, Phase::Hibernated) => &[],
