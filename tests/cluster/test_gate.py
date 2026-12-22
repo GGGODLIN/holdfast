@@ -6,7 +6,7 @@ import pathlib
 import time
 import unittest
 
-from lab import Capture, Lab, run, sudo, until
+from lab import TAPS, Capture, Lab, run, sudo, until
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MANUAL = os.environ.get("HOLDFAST_MANUAL", str(ROOT / "target/debug/examples/manual"))
@@ -53,9 +53,9 @@ class Gate(unittest.TestCase):
             manual("attach")
             manual("unguard", self.server.address)
         capture.stop()
-        leaked = [l for l in capture.lines(f"dst host {self.server.address}") if " eth0 " in l and "Out" in l]
+        leaked = [l for l in capture.lines(f"dst host {self.server.address}") if not l.split()[1].startswith(TAPS)]
         self.assertTrue(still, f"the client's connection ended: {client.ended()}")
-        self.assertEqual(leaked, [], "packets for the sleeping machine left by the outside card")
+        self.assertEqual(leaked, [], "packets for the sleeping machine left the machines' own devices")
         client.ask()
 
     def test_3_a_wake_is_refused_until_the_machine_is_hibernated(self):

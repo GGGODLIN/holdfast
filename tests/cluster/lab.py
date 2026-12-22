@@ -15,6 +15,7 @@ import uuid
 
 IMAGE = "mirror.gcr.io/library/python:3.14-alpine"  # Docker Hub allows too few pulls for a test run
 PORT = 9000
+TAPS = "virtax-x"  # Each machine has a device of this name: between two of them a packet is seen on nothing else.
 
 SERVER = r"""
 import json, socket, threading, time

@@ -6,7 +6,7 @@ import subprocess
 import time
 import unittest
 
-from lab import sudo, until, vx
+from lab import TAPS, sudo, until, vx
 from test_idle import HOLDFAST, holdfast
 
 
@@ -39,8 +39,9 @@ class Demo(unittest.TestCase):
                 self.assertGreater(len(leg["packets"]), 20)
                 answers = {(p["from"], p["length"]) for p in leg["packets"] if p["length"] and p["from"].startswith(leg["server"])}
                 self.assertTrue(answers)
-            left = [p for p in kept["packets"] if p["device"].startswith(("e", "virtax-net")) and p["out"]]
-            self.assertEqual(left, [], "with Holdfast something left the worker")
+            strays = [[p for p in leg["packets"] if not p["device"].startswith(TAPS)] for leg in (alone, kept)]
+            self.assertTrue(strays[0], "without Holdfast a probe was to leave: is the test sound?")
+            self.assertEqual(strays[1], [], "with Holdfast something left the machines' own devices")
             self.assertNotRegex(json.dumps(told), "/home/|/root/|vtx_|api-key")
             self.nothing_left()
         print(said[said.index("hibernated alone"):])
