@@ -52,7 +52,8 @@ sudo target/release/holdfast demo                 # about two minutes; removes w
 | `holdfast demo [--record FILE]` | one conversation, with and without Holdfast |
 | `holdfast remove` | wakes every machine it put to sleep, then leaves nothing behind |
 
-`holdfast` stands for `sudo target/release/holdfast` here; it is not put on the `PATH`.
+`holdfast` stands for `sudo target/release/holdfast` here; it is not put on the `PATH`. `start` also needs
+`--preserve-env=VIRTAX_API,VIRTAX_API_KEY` after `sudo`, as above.
 
 `start` copies the program to `/usr/local/lib/holdfast` and keeps the address and key of the API in
 `/etc/holdfast/environment`, readable by root alone. `remove` deletes both.
@@ -88,7 +89,7 @@ is woken.
 ## How it was tested
 
 Whether a request was answered and a connection lived is judged by what the client reads from its one socket, and by a
-packet capture. What Holdfast says is used only to count wakes and to check what `status` says.
+packet capture. What Holdfast says serves to count wakes, and to check what it tells its user.
 
 One run of everything, on one version, 28 tests on real machines and none failed:
 
@@ -118,8 +119,8 @@ tests/cluster/all.sh             # about 40 minutes, on a worker made for it
 ```
 
 Run the second only on a single-node cluster that nobody else uses, with `VIRTAX_API` and `VIRTAX_API_KEY` set. It stops
-and starts virtax's worker and control services, breaks Holdfast's own files on purpose, and needs `vx`, `tcpdump`,
-`bpftool` and `nft`, and `sudo` without a password.
+and starts virtax's worker and control services, breaks Holdfast's own files on purpose, and needs `python3`, `vx`,
+`tcpdump`, `bpftool` and `nft`, and `sudo` without a password.
 
 **Where.** virtax 0.1.18 as released, on Ubuntu 26.04 under WSL 2 on a desktop, so in a virtual machine two levels deep.
 The kernel is Microsoft's 6.18 for WSL, built with the one option more that virtax's host module asks for. Times are
@@ -143,8 +144,8 @@ checked with such a program; it was right every time, and the kernel logged no f
 - Application heartbeats carry data, so they wake it. Only TCP's own keepalives are answered for it.
 - A held request waits for the peer's TCP to send it again: here about a fifth of a second in all. A peer that has been
   resending for long may wait longer.
-- A reset or a bare acknowledgement that is held is not sent again. The machine is woken, but it hears of a connection
-  its peer has reset only when it next uses it, or when its own keepalive asks.
+- TCP does not send a reset again. One that is held wakes the machine, but the machine hears of the lost connection only
+  when it next uses it, or when its own keepalive asks.
 - Holdfast cannot tell how many requests a connection carries. A machine that has answered one of several, or a part of
   one, and then uses hardly any processor or disk for the whole idle time, can be put to sleep; the rest of the answer
   comes once something wakes it.

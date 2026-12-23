@@ -94,7 +94,7 @@ export const summaryOf = (leg) => {
     probes('machine') > 0 && `“${PROBE}” was answered ${times(probes('machine'))} by the machine.`,
     probes('host') > 0 && `While the machine was not awake it was answered ${times(probes('host'))} by the host.`,
     held && `Request ${held} was held at the host${again ? ', and answered by the machine when it was sent again' : ''}.`,
-    left > 0 && `What the client sent left the host ${times(left)}.`,
+    left > 0 && `What the client sent was on its way out of the host ${times(left)}.`,
     resets > 0 && `The client got a reset ${times(resets)}${byMachine ? '' : ', not from the machine'}.`,
   ]
     .filter(Boolean)

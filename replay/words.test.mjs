@@ -93,7 +93,8 @@ test('the headline and the summary count what is in the recording', () => {
   assert.match(summaryOf(kept), new RegExp(`\\b${probes} times by the host`));
   assert.match(summaryOf(kept), /Request 6 was held at the host, and answered by the machine when it was sent again\./);
   assert.match(summaryOf(alone), /a reset once, not from the machine/);
-  assert.doesNotMatch(summaryOf(kept), /reset|left the host/);
+  assert.match(summaryOf(alone), /What the client sent was on its way out of the host once\./);
+  assert.doesNotMatch(summaryOf(kept), /reset|out of the host/);
   const own = { ...alone, acts: alone.acts.map((one) => (one.reset ? { ...one, by: 'machine' } : one)) };
   assert.doesNotMatch(summaryOf(own), /not from the machine/);
 });
