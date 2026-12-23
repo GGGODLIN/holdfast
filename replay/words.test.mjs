@@ -87,7 +87,7 @@ test('the machine is asleep for as long as it is', () => {
 test('the headline and the summary count what is in the recording', () => {
   assert.equal(
     headlineOf(recording).replaceAll('\u00a0', ' '),
-    `${raw.legs[1].outcome.asked} requests on one TCP connection. The machine sleeps after request 5; request 6 comes 25 s later.`,
+    `${raw.legs[1].outcome.asked} requests on one TCP connection. The machine sleeps after request 5; request 6 comes 20 s later.`,
   );
   const probes = kept.acts.filter(({ by, kind }) => by === 'host' && kind === 'probe').length;
   assert.match(summaryOf(kept), new RegExp(`\\b${probes} times by the host`));
@@ -138,5 +138,9 @@ test('what is shown at a time can be said in words', () => {
       'Without Holdfast: machine asleep, connection lost. Client: are you there? Outside: reset. ' +
       'With Holdfast: machine asleep, connection open. Client: are you there? Host: yes.',
   );
-  assert.match(at(-13.9), /^13\.9 seconds before the machine was hibernated\. Without Holdfast: not started yet\. With Holdfast: not started yet\.$/);
+  const before = Math.max(alone.sleptAt, kept.sleptAt) + 0.5;
+  assert.equal(
+    at(-before),
+    `${before.toFixed(1)} seconds before the machine was hibernated. Without Holdfast: not started yet. With Holdfast: not started yet.`,
+  );
 });

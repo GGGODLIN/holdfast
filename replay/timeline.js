@@ -1,5 +1,5 @@
 // Lays both runs on one clock and that clock on an axis, with the first request after the sleep drawn closer: it is over
-// in a third of a second, after half a minute in which little happens.
+// in a fraction of a second, after half a minute in which little happens.
 
 const ROUND = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
 const unitFor = (span, squares) => ROUND.find((unit) => span / unit <= squares) ?? ROUND.at(-1);

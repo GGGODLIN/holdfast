@@ -12,7 +12,7 @@ Nothing changes in the machine, in its peers or in virtax.
 requests answered                            5 of 10          10 of 10
 resets the client got                              1                 0
 its one connection                              lost              kept
-first answer after the sleep                   never            0.35 s
+first answer after the sleep                   never            0.22 s
 ```
 
 That is the output of `holdfast demo`, which you can run on your own cluster. [`replay/`](replay/) shows the same run

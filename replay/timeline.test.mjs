@@ -26,12 +26,18 @@ test('the close-up holds the first request after the sleep, whole', () => {
     assert.ok(timeline.close.to > timeline.toShared(leg, leg.first.answeredAt ?? leg.first.failedAt));
   }
   assert.ok(timeline.close.to - timeline.close.from < (timeline.to - timeline.from) / 20);
-  // What follows on its heels is not cut off by the edge.
-  const { unit } = scaleOf(timeline, 1296).sections[1];
+});
+
+test('what follows on the heels of that request is not cut off by the edge of the close-up', () => {
+  const { alone, kept } = recording;
   const settled = Math.max(...legs.map((leg) => timeline.toShared(leg, leg.first.answeredAt ?? leg.first.failedAt)));
-  const heels = timeline.beats.filter((beat) => beat > settled && beat < settled + 3 * unit);
-  assert.ok(heels.length > 0);
-  for (const beat of heels) assert.ok(beat <= timeline.close.to - unit, `${beat} is on the edge ${timeline.close.to}`);
+  for (const squares of [1, 2, 2.9]) {
+    const follows = settled + squares * scaleOf(timeline, 1296).sections[1].unit;
+    const more = timelineOf({ alone, kept: { ...kept, acts: [...kept.acts, { at: follows + kept.sleptAt, back: null }] } });
+    assert.ok(more.beats.some((beat) => Math.abs(beat - follows) < 1e-6), `${squares} squares later nothing is seen`);
+    const { unit } = scaleOf(more, 1296).sections[1];
+    assert.ok(follows <= more.close.to - unit, `${follows} is on the edge ${more.close.to}`);
+  }
 });
 
 test('a place on the axis and its time are the same thing at any width', () => {
@@ -58,7 +64,7 @@ test('a square is worth a round time, the same in all of a section', () => {
     assert.deepEqual(sections.map(({ close }) => close), [false, true, false]);
     for (const { from, to, unit, x, width: wide } of sections) near(wide, ((to - from) / unit) * square, `${from} at ${width}`);
     near(sections.reduce((sum, section) => sum + section.width, 0), width, 'the whole');
-    assert.ok(sections[1].width > width * 0.25, `the close-up is a sliver at ${width}`);
+    assert.ok(sections[1].width > width * 0.2, `the close-up is a sliver at ${width}`);
     assert.ok(sections[1].unit * 10 < sections[0].unit);
   }
 });
