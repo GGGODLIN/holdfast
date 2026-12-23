@@ -101,8 +101,8 @@
             <li>The host answered it if the reply went out to the client and never came in from the machine.</li>
             <li>A packet is held if it came in from the client and was seen nowhere after that.</li>
             <li>
-              A packet on a device that is neither’s tap has left the host. A reset is drawn from outside if it came back
-              for such a packet and not from the machine.
+              A packet on a device that is neither’s tap is on its way out of the host. The recording follows it no further;
+              a capture on every card of the same host shows such a probe go out on eth0 and the reset come back in there.
             </li>
             <li>
               The cluster reports only “hibernated” and “running”. Falling asleep and waking begin with their first sign:

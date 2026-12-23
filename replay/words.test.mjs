@@ -120,7 +120,7 @@ test('the verdict on what tcpdump saw is drawn from it', () => {
   assert.equal(verdict(kept, { fate: 'held' }), 'Seen once, and nowhere after that: the host held it.');
   assert.equal(
     verdict(alone, { fate: 'left' }),
-    'It went on to virtax-net0, which is neither’s tap: it left the host. The reset did not come in from the machine.',
+    'It went on to virtax-net0, which is neither’s tap: it is on its way out of the host. The reset did not come in from the machine.',
   );
   assert.match(verdict(alone, { fate: 'unsent' }), /^Nothing went out\. The last packet was \d+\.\d s before\.$/);
   assert.equal(verdictOf(kept, stateAt(kept, 0), 0), '');

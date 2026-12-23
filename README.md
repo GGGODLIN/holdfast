@@ -15,22 +15,24 @@ its one connection                              lost              kept
 first answer after the sleep                   never            0.22 s
 ```
 
-That is the output of `holdfast demo`, which you can run on your own cluster. The [replay](https://holdfast-replay.vercel.app)
-shows the same run in the browser, packet by packet; its source is in [`replay/`](replay/). The
-[video](https://youtu.be/SkAITCfDZZY) (under three minutes) shows Holdfast with a Redis client in a real terminal.
+That is the output of `holdfast demo`, which you can run on your own cluster. The
+[replay](https://holdfast-replay.vercel.app) shows the same run in the browser, packet by packet; its source is in
+[`replay/`](replay/). The [video](https://youtu.be/SkAITCfDZZY) (under three minutes) shows Holdfast with a Redis client
+in a real terminal.
 
 ## Why
 
 virtax hibernates a machine in a fraction of a second and wakes it as fast. A machine that others hold connections to
 cannot use that. While it sleeps, its address belongs to nobody, so a packet sent to it from its own network is taken
-for one to the outside and leaves the worker. Here the gateway answered with a reset, and the connection was gone
-before the machine could wake. virtax wakes machines for new connections that come through a host with `--wakes`; for
-connections that exist already, and for traffic between machines, nothing does.
+for one to the outside and leaves the worker. Where this was tested, a capture on every card shows it go out on `eth0`
+and a reset come back in there, and the connection was gone before the machine could wake. virtax wakes machines for new
+connections that come through a host with `--wakes`; for connections that exist already, and for traffic between
+machines, nothing does.
 
 ## Try it
 
-You need a virtax cluster with one worker, and on that worker: Linux 6.17 or later, which virtax itself asks for, systemd
-254 or later, root, Rust 1.100, `clang`, `libbpf-dev`, and `tcpdump` for the demo. On Ubuntu or Debian:
+You need a virtax cluster with one worker, and on that worker: Linux 6.17 or later, which virtax itself asks for,
+systemd 254 or later, root, Rust 1.100, `clang`, `libbpf-dev`, and `tcpdump` for the demo. On Ubuntu or Debian:
 
 ```sh
 sudo apt install build-essential clang libbpf-dev tcpdump
@@ -50,6 +52,8 @@ sudo target/release/holdfast demo                 # about two minutes; removes w
 | `holdfast demo [--record FILE]` | one conversation, with and without Holdfast |
 | `holdfast remove` | wakes every machine it put to sleep, then leaves nothing behind |
 
+`holdfast` stands for `sudo target/release/holdfast` here; it is not put on the `PATH`.
+
 `start` copies the program to `/usr/local/lib/holdfast` and keeps the address and key of the API in
 `/etc/holdfast/environment`, readable by root alone. `remove` deletes both.
 
@@ -62,26 +66,29 @@ timestamps that passed. Once the machine is told to sleep, each packet for it is
 | the packet | what becomes of it |
 |---|---|
 | is a keepalive probe: at most one byte, and one the machine has acknowledged | answered with what the machine last sent: never more than it acknowledged itself |
-| brings data, a close, a reset, a further acknowledgement, another window, or anything odd | held, and the machine is woken; TCP sends it again |
+| brings data, a close, a reset, a further acknowledgement, another window, or anything odd | held, and the machine is woken; TCP sends data and a close again |
 | repeats a bare acknowledgement | held |
 
-None of them goes on to any other device of the worker. That rule is one C header, [`src/bpf/rule.h`](src/bpf/rule.h), with no map, clock or
-helper in it. The kernel program and the tests compile the same file.
+None of them goes on to any other device of the worker. That rule is one C header, [`src/bpf/rule.h`](src/bpf/rule.h),
+with no map, clock or helper in it. The kernel program and the tests compile the same file.
 
-**When it sleeps.** All of this has to hold for the whole idle time: no data on any connection; no request whose answer
-is still owed; every connection the machine lists itself is one that both sides were seen on; its processors, and its
-waiting for disks, under 5%. The storage pool must also have room for its memory: hibernation stalls half way when it
-has not. If in doubt, the machine stays awake, and `holdfast status` says why.
+**When it sleeps.** All of this has to hold for the whole idle time: no data on any connection; on each, the machine has
+sent something since it was last sent something; every connection the machine lists itself is one that both sides were
+seen on; its processors, and its waiting for disks, at 5% or less, in whole percents. The storage pool must also have
+room for its memory: hibernation stalls half way when it has not. If in doubt, the machine stays awake, and `holdfast
+status` says why.
 
 **The hard moment** is falling asleep. virtax refuses a wake until the machine rests, and a request may arrive before,
-between or after any two steps. The daemon keeps no state of its own. What must survive is on disk or in the kernel,
-and one function, [`src/life.rs`](src/life.rs), decides the next step from what is so now. So it may be killed at any
-time: the packet program goes on answering, and the next daemon decides as the last would have. If systemd gives the
-daemon up, everyone is woken.
+between or after any two steps. What must survive the daemon is on disk or in the kernel; what it holds in memory, such
+as how long a machine was idle, the next one finds out anew. One function that remembers nothing,
+[`src/life.rs`](src/life.rs), decides the next step from what is so now. So it may be killed at any time: the packet
+program goes on answering, and the next daemon decides as the last would have. If systemd gives the daemon up, everyone
+is woken.
 
 ## How it was tested
 
-Success is what the client reads from its one socket, together with a packet capture; never what Holdfast says.
+Whether a request was answered and a connection lived is judged by what the client reads from its one socket, and by a
+packet capture. What Holdfast says is used only to count wakes and to check what `status` says.
 
 One run of everything, on one version, 28 tests on real machines and none failed:
 
@@ -107,14 +114,18 @@ One run of everything, on one version, 28 tests on real machines and none failed
 
 ```sh
 cargo test                       # seconds, no cluster
-tests/cluster/all.sh             # about 40 minutes, on a worker
+tests/cluster/all.sh             # about 40 minutes, on a worker made for it
 ```
 
-**Where.** virtax 0.1.18 as released, on Ubuntu 26.04 under WSL 2 on a desktop, so in a virtual machine two levels deep. The
-kernel is Microsoft's 6.18 for WSL, built with the one option more that virtax's host module asks for. Times are those of
-that setting. The virtual processors were kept from halting (`idle=poll`): when they halted, plain Python programs went
-wrong on that computer, with no virtax on it. So before and after each part of the run the machine was checked with
-such a program; it was right every time, and the kernel logged no fault.
+Run the second only on a single-node cluster that nobody else uses, with `VIRTAX_API` and `VIRTAX_API_KEY` set. It stops
+and starts virtax's worker and control services, breaks Holdfast's own files on purpose, and needs `vx`, `tcpdump`,
+`bpftool` and `nft`, and `sudo` without a password.
+
+**Where.** virtax 0.1.18 as released, on Ubuntu 26.04 under WSL 2 on a desktop, so in a virtual machine two levels deep.
+The kernel is Microsoft's 6.18 for WSL, built with the one option more that virtax's host module asks for. Times are
+those of that setting. The virtual processors were kept from halting (`idle=poll`): when they halted, plain Python
+programs went wrong on that computer, with no virtax on it. So before and after each part of the run the machine was
+checked with such a program; it was right every time, and the kernel logged no fault.
 
 ## What it does not do
 
@@ -122,18 +133,24 @@ such a program; it was right every time, and the kernel logged no fault.
   through a public port or a virtax host, is kept awake, not broken.
 - What a machine does by its own clock waits while it sleeps. A peer that waits for a late answer, such as a blocking
   queue read, keeps it awake.
-- It is servers that sleep. A machine that asked another one and has its answer looks like one that was asked and has not
-  answered: data came, and none went back. It stays awake, and `holdfast status` says so.
-- A connection that Holdfast never saw both sides of keeps the machine awake for as long as the machine lists it, also when
-  its peer is long gone. That ends when the machine's own TCP finds out, or when the program that holds it is restarted.
-- Only TCP wakes a machine. One that serves UDP can be taken for idle, and what is sent to it over UDP while it sleeps is
-  dropped: do not label it.
+- It is servers that sleep. A machine that asked another one and has its answer looks like one that was asked and has
+  not answered: data came, and none went back. It stays awake, and `holdfast status` says so.
+- A connection that Holdfast never saw both sides of keeps the machine awake for as long as the machine lists it, also
+  when its peer is long gone. That ends when the machine's own TCP finds out, or when the program that holds it is
+  restarted.
+- Only TCP wakes a machine. One that serves UDP can be taken for idle, and what is sent to it over UDP while it sleeps
+  is dropped: do not label it.
 - Application heartbeats carry data, so they wake it. Only TCP's own keepalives are answered for it.
 - A held request waits for the peer's TCP to send it again: here about a fifth of a second in all. A peer that has been
   resending for long may wait longer.
+- A reset or a bare acknowledgement that is held is not sent again. The machine is woken, but it hears of a connection
+  its peer has reset only when it next uses it, or when its own keepalive asks.
+- Holdfast cannot tell how many requests a connection carries. A machine that has answered one of several, or a part of
+  one, and then uses hardly any processor or disk for the whole idle time, can be put to sleep; the rest of the answer
+  comes once something wakes it.
 - Two sleeping machines are woken one after the other.
-- It keeps up to 65,536 connections on a worker. A peer on the machine's network that opens very many can fill that table; then
-  machines stay awake or are woken more than they need, and no connection is cut.
+- It keeps up to 65,536 connections on a worker. A peer on the machine's network that opens very many can fill that
+  table; then machines stay awake or are woken more than they need, and no connection is cut.
 - virtax does not say when an order it did not answer can no longer take effect. Holdfast lets go of the machine after
   15 seconds; should such an order come through later still, that machine sleeps with nobody answering for it.
 - It was never run on bare metal, on more than one worker, or with more than five machines asleep.

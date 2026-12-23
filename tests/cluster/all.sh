@@ -1,6 +1,7 @@
 #!/bin/bash
-# The whole acceptance on this worker, at full size: about 40 minutes. Needs root through sudo, vx, tcpdump and bpftool, and
-# VIRTAX_API and VIRTAX_API_KEY set. Everything it makes is on this cluster and is removed again.
+# The whole acceptance on this worker, at full size: about 40 minutes. Only on a single-node cluster made for it: it stops
+# and starts virtax's own services. Needs root through sudo, vx, tcpdump, bpftool and nft, and VIRTAX_API and VIRTAX_API_KEY
+# set. The machines, disks and networks it makes are removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 cargo build --quiet && cargo build --quiet --example manual || exit 1

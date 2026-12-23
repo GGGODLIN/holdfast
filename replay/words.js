@@ -50,7 +50,7 @@ export const verdictOf = ({ taps, packets, holdfast }, { act, returned }, at) =>
   if (act.fate !== 'left') return '';
   const { device } = act.packets.find((packet) => packet.device !== taps.client && packet.device !== taps.machine);
   const reset = returned && act.reset && act.by !== 'machine' ? ' The reset did not come in from the machine.' : '';
-  return `It went on to ${device}, which is neither’s tap: it left the host.${reset}`;
+  return `It went on to ${device}, which is neither’s tap: it is on its way out of the host.${reset}`;
 };
 
 export const machineOf = ({ machine, since }, at) =>
