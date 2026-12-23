@@ -1,5 +1,5 @@
 #!/bin/bash
-# The whole acceptance on this worker, at full size: about an hour. Needs root through sudo, vx, tcpdump and bpftool, and
+# The whole acceptance on this worker, at full size: about 40 minutes. Needs root through sudo, vx, tcpdump and bpftool, and
 # VIRTAX_API and VIRTAX_API_KEY set. Everything it makes is on this cluster and is removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
