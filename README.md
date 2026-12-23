@@ -15,8 +15,9 @@ its one connection                              lost              kept
 first answer after the sleep                   never            0.22 s
 ```
 
-That is the output of `holdfast demo`, which you can run on your own cluster. [`replay/`](replay/) shows the same run
-in the browser, packet by packet.
+That is the output of `holdfast demo`, which you can run on your own cluster. The [replay](https://holdfast-replay.vercel.app)
+shows the same run in the browser, packet by packet; its source is in [`replay/`](replay/). The
+[video](https://youtu.be/SkAITCfDZZY) (under three minutes) shows Holdfast with a Redis client in a real terminal.
 
 ## Why
 
