@@ -121,6 +121,10 @@ such a program; it was right every time, and the kernel logged no fault.
   through a public port or a virtax host, is kept awake, not broken.
 - What a machine does by its own clock waits while it sleeps. A peer that waits for a late answer, such as a blocking
   queue read, keeps it awake.
+- It is servers that sleep. A machine that asked another one and has its answer looks like one that was asked and has not
+  answered: data came, and none went back. It stays awake, and `holdfast status` says so.
+- A connection that Holdfast never saw both sides of keeps the machine awake for as long as the machine lists it, also when
+  its peer is long gone. Restarting the program that holds it, or the machine, ends that.
 - Only TCP wakes a machine. One that serves UDP can be taken for idle, and what is sent to it over UDP while it sleeps is
   dropped: do not label it.
 - Application heartbeats carry data, so they wake it. Only TCP's own keepalives are answered for it.
